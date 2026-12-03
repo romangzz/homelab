@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dcgm-exporter-config
+  labels:
+    app: dcgm-exporter
+    name: dcgm-exporter
+data:
+  config.yaml: |
+    version: 2
+    metrics:
+      - name: default
+        file: /etc/dcgm-exporter/default-counters.csv
+        every: 30s
+    enrichment:
+      kubernetes: auto
+    outputs:
+      prometheus:
+        type: prometheus
+        schema: dcgm/v1
+        listen: ":9400"
+    server:
+      listen_health: ":9401"
+      max_concurrent_scrapes: 16
+    observability:
+      metrics:
+        enabled: true

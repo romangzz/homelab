@@ -2,6 +2,9 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: dcgm-exporter
+  labels:
+    app: dcgm-exporter
+    name: dcgm-exporter
 spec:
   selector:
     matchLabels:
@@ -20,57 +23,70 @@ spec:
       - key: nvidia.com/gpu
         operator: Exists
         effect: NoSchedule
+      runtimeClassName: nvidia
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
       containers:
       - name: nvdcgm-exporter
-        image: nvcr.io/nvidia/dcgm:3.3.5
+        image: nvcr.io/nvidia/k8s/dcgm-exporter:4.10.0
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
-        command: ["/bin/bash", "-c", "dcgm-exporter"]
+          capabilities:
+            add: ["SYS_ADMIN"]
+            drop: ["ALL"]
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          periodSeconds: 5
+          failureThreshold: 60
         livenessProbe:
           httpGet:
-            path: /health
-            port: 9400
-          initialDelaySeconds: 10
-          periodSeconds: 10
+            path: /healthz
+            port: health
+          periodSeconds: 5
         readinessProbe:
           httpGet:
-            path: /health
-            port: 9400
-          initialDelaySeconds: 10
-          periodSeconds: 10
+            path: /readyz
+            port: health
+          periodSeconds: 5
         env:
-        - name: DCGM_EXPORTER_KUBERNETES
-          value: "true"
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: DCGM_EXPORTER_CONFIG_FILE
+          value: /etc/dcgm-exporter/chart/config/config.yaml
         ports:
         - containerPort: 9400
           name: metrics
+        - containerPort: 9401
+          name: health
         resources:
           requests:
-            cpu: 200m
-            memory: 256Mi
+            cpu: 100m
+            memory: 128Mi
+            nvidia.com/gpu: 1
           limits:
-            cpu: 1
+            cpu: "1"
             memory: 512Mi
+            nvidia.com/gpu: 1
         volumeMounts:
-        - name: nvidiactl
-          mountPath: /dev/nvidiactl
-        - name: nvidia0
-          mountPath: /dev/nvidia0
-        - name: nvidia1
-          mountPath: /dev/nvidia1
-        - name: nvidiagpuctl
-          mountPath: /dev/nvidia-uvm
+        - name: dcgm-exporter-config
+          mountPath: /etc/dcgm-exporter/chart/config
+        - name: pod-gpu-resources
+          mountPath: /var/lib/kubelet/pod-resources
+        - name: tmp
+          mountPath: /tmp
       volumes:
-      - name: nvidiactl
+      - name: dcgm-exporter-config
+        configMap:
+          name: dcgm-exporter-config
+      - name: pod-gpu-resources
         hostPath:
-          path: /dev/nvidiactl
-      - name: nvidia0
-        hostPath:
-          path: /dev/nvidia0
-      - name: nvidia1
-        hostPath:
-          path: /dev/nvidia1
-      - name: nvidiagpuctl
-        hostPath:
-          path: /dev/nvidia-uvm
+          path: /var/lib/kubelet/pod-resources
+          type: Directory
+      - name: tmp
+        emptyDir: {}

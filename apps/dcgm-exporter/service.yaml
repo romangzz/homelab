@@ -9,6 +9,9 @@ spec:
   ports:
   - name: metrics
     port: 9400
-    targetPort: 9400
+    targetPort: metrics
+  - name: health
+    port: 9401
+    targetPort: health
   selector:
     app: dcgm-exporter

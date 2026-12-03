@@ -3,6 +3,8 @@ kind: Kustomization
 namespace: dcgm-exporter
 
 resources:
+  - configmap.yaml
+  - resourcequota.yaml
   - daemonset.yaml
   - service.yaml
   - servicemonitor.yaml
