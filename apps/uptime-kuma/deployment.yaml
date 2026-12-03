@@ -14,11 +14,6 @@ spec:
       labels:
         app: uptime-kuma
     spec:
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1001
-        runAsGroup: 1001
-        fsGroup: 1001
       containers:
       - name: uptime-kuma
         image: louislam/uptime-kuma:1.23.13
