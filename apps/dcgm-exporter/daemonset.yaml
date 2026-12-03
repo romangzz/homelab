@@ -17,6 +17,14 @@ spec:
         app: dcgm-exporter
         name: dcgm-exporter
     spec:
+      # runtimeClassName: nvidia is what injects the host driver libraries
+      # (libnvidia-ml.so.1) that NVML needs -- privileged: true alone only
+      # grants /dev access. Requesting NO nvidia.com/gpu here means the nvidia
+      # CRI plugin defaults NVIDIA_VISIBLE_DEVICES=all, so DCGM sees both
+      # physical GPUs (5060 Ti + 4060 Ti) for metrics without reserving a slot
+      # -- Ollama's nvidia.com/gpu: 2 allocation is untouched (time-slicing
+      # stays off; see apps/nvidia-device-plugin/configmap.yaml).
+      runtimeClassName: nvidia
       nodeSelector:
         kubernetes.io/arch: amd64
       tolerations:
@@ -55,6 +63,13 @@ spec:
               fieldPath: spec.nodeName
         - name: DCGM_EXPORTER_CONFIG_FILE
           value: /etc/dcgm-exporter/chart/config/config.yaml
+        # Force the nvidia runtime hook to attach BOTH physical GPUs and their
+        # driver libraries (libnvidia-ml.so.1 etc.) for NVML read-only telemetry.
+        # Deterministic: does not depend on a nvidia.com/gpu allocation, so it
+        # coexists with Ollama's nvidia.com/gpu: 2 (no slot consumed, no
+        # time-slicing, Ollama still gets both distinct cards).
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: "all"
         ports:
         - containerPort: 9400
           name: metrics
