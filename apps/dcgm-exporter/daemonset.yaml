@@ -23,7 +23,6 @@ spec:
       - key: nvidia.com/gpu
         operator: Exists
         effect: NoSchedule
-      runtimeClassName: nvidia
       securityContext:
         runAsNonRoot: false
         runAsUser: 0
@@ -32,10 +31,7 @@ spec:
         image: nvcr.io/nvidia/k8s/dcgm-exporter:4.10.0
         imagePullPolicy: IfNotPresent
         securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            add: ["SYS_ADMIN"]
-            drop: ["ALL"]
+          privileged: true
         startupProbe:
           httpGet:
             path: /healthz
@@ -68,11 +64,9 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
-            nvidia.com/gpu: 1
           limits:
             cpu: "1"
             memory: 512Mi
-            nvidia.com/gpu: 1
         volumeMounts:
         - name: dcgm-exporter-config
           mountPath: /etc/dcgm-exporter/chart/config
