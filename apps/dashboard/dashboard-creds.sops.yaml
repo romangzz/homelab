@@ -7,7 +7,7 @@ spec:
   secretTemplates:
     - name: dashboard-creds
       type: Opaque
-      data:
+      stringData:
         qb-username: ENC[AES256_GCM,data:ju7BPAQ=,iv:y5CNw7FFg4x7icn7Wbl1aDSspEcUDsh1F4CvZAeslVE=,tag:gLZgZyzZlA5epe94l3VxBQ==,type:str]
         qb-password: ENC[AES256_GCM,data:jNylr8oe8ix/qT5Gx0/5ix/6awsYZzMS,iv:BiTw/sSsXFlyneFM7qQIlI2iAogmufLyA3AHy0wW9u0=,tag:sJpAL4ynxMLzq9/yEW/GJg==,type:str]
         jellyfin-api-key: ENC[AES256_GCM,data:ljQPDmdLiKW8rsrsFbk0zqnBJfTHF1UeURvJvUmk3K0=,iv:qRGGEMlxz4IAqfh92UTh1YbjT5J9i/3WwE/lvc950Ak=,tag:KS/+Hl3vEsmEOHETD48hYg==,type:str]
