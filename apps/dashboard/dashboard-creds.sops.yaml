@@ -1,0 +1,28 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+  name: dashboard-creds
+  namespace: dashboard
+spec:
+  secretTemplates:
+    - name: dashboard-creds
+      type: Opaque
+      data:
+        qb-username: ENC[AES256_GCM,data:ju7BPAQ=,iv:y5CNw7FFg4x7icn7Wbl1aDSspEcUDsh1F4CvZAeslVE=,tag:gLZgZyzZlA5epe94l3VxBQ==,type:str]
+        qb-password: ENC[AES256_GCM,data:jNylr8oe8ix/qT5Gx0/5ix/6awsYZzMS,iv:BiTw/sSsXFlyneFM7qQIlI2iAogmufLyA3AHy0wW9u0=,tag:sJpAL4ynxMLzq9/yEW/GJg==,type:str]
+        jellyfin-api-key: ENC[AES256_GCM,data:ljQPDmdLiKW8rsrsFbk0zqnBJfTHF1UeURvJvUmk3K0=,iv:qRGGEMlxz4IAqfh92UTh1YbjT5J9i/3WwE/lvc950Ak=,tag:KS/+Hl3vEsmEOHETD48hYg==,type:str]
+sops:
+  age:
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBIbXN6ZmE3dmVoTmJOM0F6
+        QmF1bnFXV3ZEeWdaMXhyZml3a0RNWU5QSFNnClhPVSt4bXMvLzcweDQrNmljNEdQ
+        V2R1YkZ1OWswVU1URUhKbllCNUJ6RU0KLS0tIE5IazA5NXM3cCtwMDI3a3VDOVVC
+        Z0ZmVU5vYnJlYVBpV0tzVzhrUHVtbHMK0d/yznIGZnEiT3BQoMZ+KpvxMxGFQBaI
+        PfGcpxq0I3X3K73espoj5MYLBzJ1XmBUyBdC9zmqOM6hBebU+tc+Hw==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1uw5cvgnadjsexe33cqdpz8ka59at6nvxg8pv696z5tqk6a7kpcpqlry79w
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-03T20:04:39Z"
+  mac: ENC[AES256_GCM,data:XU8PmyZ9x1pSFlAZcS+8747gZ/XOX8noEwIfDt6uJeUCYBJ4LNuIDW43vggFJHzhbAxlq8nnqNWgoqZzg5aziWANmRFsBObUPvHWB0i1S75OzcmGpcgNKRJLHtJN892x0crv9Y15QEPQjA24adFtkVbo9Uzj+R35ZwOpC+VKV+M=,iv:wA2dz0rxFsX1hyaNIQwoPWsSoTYB0bXYmNP7uX6qMms=,tag:DqK8SyK7TCJWH2OmQWcgFA==,type:str]
+  version: 3.13.3

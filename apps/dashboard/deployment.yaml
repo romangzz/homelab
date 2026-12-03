@@ -27,6 +27,12 @@ spec:
       # subPath mounts don't satisfy that. Copy this pod's config into a
       # real writable PVC instead; git via the ConfigMap stays the source
       # of truth, re-copied in on every pod start.
+      #
+      # It also appends the widgets that need live credentials (qBittorrent,
+      # Jellyfin) at runtime -- those values live in the dashboard-creds Secret
+      # (a SopsSecret, see dashboard-creds.sops.yaml) so they never sit in git.
+      # The static widgets.yaml in the ConfigMap is the source of truth for
+      # everything else and is re-copied on every pod start.
       - name: copy-config
         image: busybox:1.36
         securityContext:
@@ -36,10 +42,39 @@ spec:
         command:
           - sh
           - -c
-          - cp -f /config-src/*.yaml /app/config/
+          - |
+            set -eu
+            QBIT_USER="$(cat /creds/qb-username)"
+            QBIT_PASS="$(cat /creds/qb-password)"
+            JFIN_KEY="$(cat /creds/jellyfin-api-key)"
+            cp -f /config-src/*.yaml /app/config/
+            {
+              printf '%s\n' \
+                "    - qbittorrent:" \
+                "        type: qbittorrent" \
+                "        section: Media" \
+                "        description: qBittorrent active transfers" \
+                "        icon: simple-icons:qbittorrent" \
+                "        config:" \
+                "          url: http://qbittorrent-service.media.svc.cluster.local:8080" \
+                "          username: ${QBIT_USER}" \
+                "          password: ${QBIT_PASS}"
+              printf '%s\n' \
+                "    - jellyfin:" \
+                "        type: jellyfin" \
+                "        section: Media" \
+                "        description: Jellyfin active sessions" \
+                "        icon: simple-icons:jellyfin" \
+                "        config:" \
+                "          url: http://jellyfin-service.media.svc.cluster.local:8096" \
+                "          key: ${JFIN_KEY}"
+            } >> /app/config/widgets.yaml
         volumeMounts:
         - name: config-src
           mountPath: /config-src
+        - name: creds
+          mountPath: /creds
+          readOnly: true
         - name: config
           mountPath: /app/config
       containers:
@@ -87,6 +122,16 @@ spec:
       - name: config-src
         configMap:
           name: homepage-config
+      - name: creds
+        secret:
+          secretName: dashboard-creds
+          items:
+          - key: qb-username
+            path: qb-username
+          - key: qb-password
+            path: qb-password
+          - key: jellyfin-api-key
+            path: jellyfin-api-key
       - name: config
         persistentVolumeClaim:
           claimName: homepage-config-pvc

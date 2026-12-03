@@ -10,6 +10,9 @@ data:
     color: slate
     headerStyle: clean
     layout:
+      Server:
+        style: row
+        columns: 1
       Media:
         style: row
         columns: 4
@@ -29,6 +32,45 @@ data:
         format:
           timeStyle: short
           dateStyle: short
+    - host-health:
+        type: prometheusmetric
+        section: Server
+        description: Node CPU / RAM / temperature / disk
+        icon: mdi-server
+        pin: true
+        config:
+          url: http://prometheus-k8s.monitoring.svc.cluster.local:9090
+          refreshInterval: 15000
+          metrics:
+            - query: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+              label: CPU
+              format:
+                type: text
+                suffix: " %"
+            - query: 100 - ((node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100)
+              label: RAM
+              format:
+                type: text
+                suffix: " %"
+            - query: node_hwmon_temp_celsius
+              label: Temp
+              format:
+                type: text
+                suffix: " °C"
+            - query: 100 - ((node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100)
+              label: Disk /
+              format:
+                type: text
+                suffix: " %"
+    - uptime-kuma:
+        type: uptimekuma
+        section: Server
+        description: Service uptime (Uptime Kuma)
+        icon: mdi-heart-pulse
+        pin: true
+        config:
+          url: https://uptime-kuma.home.romangzz.com
+          slug: homelab-status
 
   bookmarks.yaml: |
     []

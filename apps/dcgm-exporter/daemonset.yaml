@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dcgm-exporter
+spec:
+  selector:
+    matchLabels:
+      app: dcgm-exporter
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: dcgm-exporter
+        name: dcgm-exporter
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: nvdcgm-exporter
+        image: nvcr.io/nvidia/dcgm:3.3.5
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+        command: ["/bin/bash", "-c", "dcgm-exporter"]
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 9400
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 9400
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        env:
+        - name: DCGM_EXPORTER_KUBERNETES
+          value: "true"
+        ports:
+        - containerPort: 9400
+          name: metrics
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1
+            memory: 512Mi
+        volumeMounts:
+        - name: nvidiactl
+          mountPath: /dev/nvidiactl
+        - name: nvidia0
+          mountPath: /dev/nvidia0
+        - name: nvidia1
+          mountPath: /dev/nvidia1
+        - name: nvidiagpuctl
+          mountPath: /dev/nvidia-uvm
+      volumes:
+      - name: nvidiactl
+        hostPath:
+          path: /dev/nvidiactl
+      - name: nvidia0
+        hostPath:
+          path: /dev/nvidia0
+      - name: nvidia1
+        hostPath:
+          path: /dev/nvidia1
+      - name: nvidiagpuctl
+        hostPath:
+          path: /dev/nvidia-uvm

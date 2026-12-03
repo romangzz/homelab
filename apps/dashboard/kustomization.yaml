@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - configmap.yaml
+  - dashboard-creds.sops.yaml
   - pvc.yaml
   - deployment.yaml
   - service.yaml
