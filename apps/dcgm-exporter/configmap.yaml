@@ -12,8 +12,8 @@ data:
       - name: default
         file: /etc/dcgm-exporter/default-counters.csv
         every: 30s
-    enrichment:
-      kubernetes: auto
+        enrichment:
+          kubernetes: auto
     outputs:
       prometheus:
         type: prometheus
