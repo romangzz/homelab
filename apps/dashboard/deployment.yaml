@@ -50,24 +50,24 @@ spec:
             cp -f /config-src/*.yaml /app/config/
             {
               printf '%s\n' \
-                "    - qbittorrent:" \
-                "        type: qbittorrent" \
-                "        section: Media" \
-                "        description: qBittorrent active transfers" \
-                "        icon: simple-icons:qbittorrent" \
-                "        config:" \
-                "          url: http://qbittorrent-service.media.svc.cluster.local:8080" \
-                "          username: ${QBIT_USER}" \
-                "          password: ${QBIT_PASS}"
+                "- qbittorrent:" \
+                "    type: qbittorrent" \
+                "    section: Media" \
+                "    description: qBittorrent active transfers" \
+                "    icon: simple-icons:qbittorrent" \
+                "    config:" \
+                "      url: http://qbittorrent-service.media.svc.cluster.local:8080" \
+                "      username: ${QBIT_USER}" \
+                "      password: ${QBIT_PASS}"
               printf '%s\n' \
-                "    - jellyfin:" \
-                "        type: jellyfin" \
-                "        section: Media" \
-                "        description: Jellyfin active sessions" \
-                "        icon: simple-icons:jellyfin" \
-                "        config:" \
-                "          url: http://jellyfin-service.media.svc.cluster.local:8096" \
-                "          key: ${JFIN_KEY}"
+                "- jellyfin:" \
+                "    type: jellyfin" \
+                "    section: Media" \
+                "    description: Jellyfin active sessions" \
+                "    icon: simple-icons:jellyfin" \
+                "    config:" \
+                "      url: http://jellyfin-service.media.svc.cluster.local:8096" \
+                "      key: ${JFIN_KEY}"
             } >> /app/config/widgets.yaml
         volumeMounts:
         - name: config-src
