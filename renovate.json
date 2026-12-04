@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "osvVulnerabilityAlerts": true,
   "kubernetes": {
     "managerFilePatterns": ["/^apps\\/.+\\.ya?ml$/"]
   },
@@ -27,6 +28,11 @@
       "prBodyNotes": [
         "After merging: run `kubectl -n plane delete job plane-api-migrate-1` so ArgoCD recreates the migrator Job with the new image (see the ignoreDifferences comment in apps/argocd-apps/plane.yaml)."
       ]
+    },
+    {
+      "description": "Automerge non-breaking image/chart updates; keep major upgrades for manual review.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "automerge": true
     }
   ]
 }

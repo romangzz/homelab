@@ -19,7 +19,7 @@ spec:
       hostNetwork: true
       containers:
       - name: omada-controller
-        image: mbentley/omada-controller:latest
+        image: mbentley/omada-controller:6.3
         env:
         - name: TZ
           value: "Europe/Madrid"

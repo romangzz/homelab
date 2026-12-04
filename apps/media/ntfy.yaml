@@ -30,7 +30,7 @@ spec:
     spec:
       containers:
       - name: ntfy
-        image: binwiederhier/ntfy:latest
+        image: binwiederhier/ntfy:v2.38.3
         securityContext:
           allowPrivilegeEscalation: false
         command: ["ntfy", "serve"]

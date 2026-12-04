@@ -23,7 +23,7 @@ spec:
       # runtimeClassName: nvidia
       containers:
       - name: subgen
-        image: mccloud/subgen:latest
+        image: mccloud/subgen:2026.12.1
         securityContext:
           allowPrivilegeEscalation: false
         ports:

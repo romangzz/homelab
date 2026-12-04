@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: whisper
-        image: onerahmet/openai-whisper-asr-webservice:latest
+        image: onerahmet/openai-whisper-asr-webservice:v2.0.1
         securityContext:
           allowPrivilegeEscalation: false
         ports:

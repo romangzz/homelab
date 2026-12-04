@@ -32,7 +32,7 @@ spec:
             topologyKey: "kubernetes.io/hostname"
       containers:
       - name: radarr-uhd
-        image: lscr.io/linuxserver/radarr:latest
+        image: lscr.io/linuxserver/radarr:7.0.3.10918-ls329
         securityContext:
           allowPrivilegeEscalation: false
         ports:

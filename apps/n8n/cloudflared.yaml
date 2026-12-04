@@ -27,7 +27,7 @@ spec:
             secretKeyRef:
               key: tunnel-token
               name: cloudflare-tunnel-token
-        image: cloudflare/cloudflared:latest
+        image: cloudflare/cloudflared:2026.12.0
         name: cloudflared
         resources:
           limits:
