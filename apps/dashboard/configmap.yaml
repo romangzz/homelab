@@ -91,6 +91,9 @@ data:
             siteMonitor: https://jellyfin.home.romangzz.com
             widget:
               type: jellyfin
+              # Jellyfin 12 removed the legacy /emby/* API routes; version 2
+              # makes the widget call /Items/Counts and /Sessions instead.
+              version: 2
               url: http://jellyfin-service.media.svc.cluster.local:8096
               key: "{{HOMEPAGE_FILE_JELLYFIN_KEY}}"
         - qBittorrent:
