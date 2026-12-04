@@ -49,7 +49,9 @@ data:
             description: Node CPU / RAM / temperature / disk
             widget:
               type: prometheusmetric
-              url: http://prometheus-k8s.monitoring.svc.cluster.local:9090
+              # kube-prometheus-stack helm names the Prometheus svc after the
+              # release, not prometheus-operator's usual prometheus-k8s.
+              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
               refreshInterval: 15000
               metrics:
                 - label: CPU
