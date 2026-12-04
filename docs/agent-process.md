@@ -5,9 +5,9 @@ agents running unattended on the homelab. Humans own **specification,
 refinement and sprint review**; agents own the **development cycle**
 (understand → implement → review → deliver) one task at a time.
 
-> Status: **process defined, infrastructure not yet deployed.** Planned
-> components: `apps/plane/` and `apps/agent-worker/` (see
-> [Components](#components)).
+> Status (2026-11-08): **Plane running; agent-worker deployed** for the first
+> project, Finzen (Plane project `FZN`, repo `romangzz/finzen`). See
+> [Components](#components) and [The worker](#the-worker).
 
 ## Principles
 
@@ -29,8 +29,9 @@ refinement and sprint review**; agents own the **development cycle**
 
 | Component | Where | Role |
 |---|---|---|
-| **Plane** (Community Edition) | `apps/plane/`, `plane.home.romangzz.com` behind Authelia | Task planner: Pages (PRD, architecture), Work items, Cycles (sprints), states, comments. API + MCP server |
-| **agent-worker** | `apps/agent-worker/` (single pod) | Orchestrator loop that runs the cycle; uses OpenCode as the coding engine |
+| **Plane** (Community Edition) | `apps/plane/`, `plane.home.romangzz.com` (own login) | Task planner: work items, Cycles (sprints), states, comments. REST API + MCP server. (Its Pages aren't exposed by the CE API, so the spec lives in the repo, see Phase 1.) |
+| **Planning agent** | your workstation: `finzen-plan` | OpenCode + Plane MCP, agent `finzen-planner`; writes the spec docs and work items with you |
+| **agent-worker** | `apps/agent-worker/` (single pod) | Orchestrator (`files/worker.py`) that runs the cycle; OpenCode as the coding engine |
 | **Ollama** | `apps/ollama/`, `ollama-service.ai.svc.cluster.local:11434` | Serves the developer and reviewer models (both GPUs; 32k default, `qwen3.8:64k` on demand for long sessions) |
 | **GitHub** | Project repository | Code, branches, PRs, CI. Delivery target |
 | **ntfy** | `apps/media/ntfy.yaml`, `ntfy-service.media` | Push notifications to the human |
@@ -53,11 +54,12 @@ Both are `SopsSecret`s (`*.sops.yaml`, see docs/secrets-migration.md).
 
 ### Phase 1: Specification (human)
 
-The human writes in Plane Pages (or `docs/` in the project repo):
+The human writes, with the planning agent, **in the project repo** (merged to
+`main` through a normal PR, since `main` is protected):
 
-- **PRD**: problem, users, goals, non-goals, features.
-- **Architecture**: stack, modules, data model, conventions, constraints
-  (e.g. "no new dependencies without a work item").
+- **`docs/prd.md`**: problem, users, goals, non-goals, features.
+- **`docs/architecture.md`**: stack, modules, data model, conventions,
+  constraints (e.g. "no new dependencies without a work item").
 - **Project `AGENTS.md`** in the repo: how to build, test and lint, plus code
   conventions. The agent reads it at the start of every task.
 
@@ -179,7 +181,7 @@ human moves items out of `Blocked`.
 | Why a task did what it did | Item comments (plan, attempts, review verdicts) and the PR |
 | Full trace | Grafana → Loki, namespace of `agent-worker` |
 | Interruptions | ntfy: only `Blocked`, cycle finished, worker crash |
-| Pause | Scale `agent-worker` to 0 replicas, or add a `paused` label to the Cycle (the worker checks it before each pick) |
+| Pause | Set `replicas: 0` in `apps/agent-worker/deployment.yaml` and merge (scaling with `kubectl` alone is undone by ArgoCD selfHeal). Items left mid-flight go back to Ready on the next start. Alternatively, end the Cycle: the worker only picks items from a cycle whose dates include today |
 | Redirect a task | Comment on the item and move it back to `Ready`; the worker reads all comments during Analyze |
 
 ## Branching summary
@@ -190,3 +192,37 @@ main ─────────────────────────
                   ↑        ↑        ↑
           task/<id-1>  task/<id-2>  task/<id-3>   (agent PRs, auto-merged on green CI)
 ```
+
+## The worker
+
+`apps/agent-worker/` (homelab repo). One pod, one item at a time.
+
+| Piece | What |
+|---|---|
+| `files/worker.py` | The orchestrator (Python stdlib). Implements Phase 3: picks the next Ready item of the **active cycle** (dates include today) whose `Depends on:` items are Done, then analyze → implement → review → deliver, with every step as a Plane comment |
+| `files/prompts/` | `analyst` (read-only, writes the plan, ends `STATUS: OK` / `STATUS: BLOCKED: …`), `developer` (edits + runs `task ci`), `reviewer` (read-only, ends `VERDICT: APPROVE` / `VERDICT: CHANGES`) |
+| `files/opencode.json` | Agent definitions and optimized Ollama profiles. Developer: `north-mini-code-1.0:agent32k`; analyst + reviewer: `qwen3.8:32k` (different families, so review isn't the same blind spots). 32k context / 16k output: reasoning models ran out at 8k, but 32k output on a 32k window left no room for the prompt. `qwen3-coder:agent32k` and `gpt-oss:agent32k` are available as selectable alternatives |
+| `files/bootstrap.sh` | Init container: installs pinned, sha256-verified opencode, gh, task, golangci-lint and a standalone Python onto the volume (cached across restarts) |
+
+Guarantees the orchestrator enforces itself (it does not trust the agents):
+`task ci` is re-run by the orchestrator after every developer attempt; any
+change to `.github/`, `AGENTS.md`, `docs/prd.md` or `docs/architecture.md`
+blocks the item; the GitHub PR's CI must be green before the squash-merge
+into `sprint/<cycle>`.
+
+Delivery: branch `task/FZN-<n>` → PR into `sprint/<cycle-name-slug>` (created
+from `main` on first use) → wait for CI → squash-merge. `sprint/*` branches
+can't be force-pushed or deleted (ruleset `protect-sprint-branches`); delete
+one after its sprint is merged by temporarily disabling that ruleset, or keep
+it as history.
+
+Notifications: ntfy topic `finzen-agent` (`https://ntfy.home.romangzz.com/finzen-agent`):
+item done (low), item blocked (high), cycle finished (high).
+
+Security: non-root, read-only root filesystem, no service-account token,
+NetworkPolicy (no ingress; egress only to DNS, Ollama, Plane API, ntfy and
+public HTTPS). Tokens are files read by the orchestrator and stripped from
+the agents' environment. That is not a hard boundary (agent-written code
+runs in the same container), so the real limit is token scope: the GitHub
+token is fine-grained to `romangzz/finzen` only, whose `main` is PR-only with
+required CI.

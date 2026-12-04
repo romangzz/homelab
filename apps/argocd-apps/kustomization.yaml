@@ -21,5 +21,6 @@ resources:
   - n8n.yaml
   - tailscale.yaml
   - plane.yaml
+  - agent-worker.yaml
 
 

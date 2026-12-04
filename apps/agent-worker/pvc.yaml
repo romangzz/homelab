@@ -1,0 +1,14 @@
+# Persistent work area: the finzen clone, Go module/build caches, the pinned
+# tool installs (bootstrap.sh) and opencode's state. Survives restarts, so
+# tools aren't re-downloaded and builds stay warm.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-worker-work
+  namespace: agent-worker
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 30Gi

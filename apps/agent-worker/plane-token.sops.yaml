@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+  name: agent-worker-plane
+  namespace: agent-worker
+spec:
+  secretTemplates:
+    - name: agent-worker-plane
+      type: Opaque
+      stringData:
+        token: ENC[AES256_GCM,data:2DFJ/1ZMYGJcFxNcBQuEo1byJ9PuPsrzjkmi4jQHtS++oRRlKpVn8gUc,iv:p/4nnWSvVObBY9lXscHo9NlxfKqwuFlbB9L/9Mw4jdw=,tag:4PLM5X8UclO+x6RpBxYo8g==,type:str]
+sops:
+  age:
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBqZXp5VUw5TWJzVU9naVFm
+        Q2tLRVNVa2dRRmhURWpEeis0ckhRK2QwcEZrCjlHL3dNb1o4TmNqZFh6Wk5qNHhq
+        cmNYclNIVmdMS0RVdkVPekhPQVdCa0EKLS0tIFZwS3laUWpzZjBPbjJlNTlpelpz
+        YUlScVJvNzBwb0RmK0RtYnVoTVQyVEUKCK3lL+KlwhraDw6OXzXVFqVLBAborllG
+        fiPY4/eVDhDwDH3SVmi5HyIqtCWMqXKvx9shSkvbe+dWgx2bXmy5fA==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1uw5cvgnadjsexe33cqdpz8ka59at6nvxg8pv696z5tqk6a7kpcpqlry79w
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-04T20:05:28Z"
+  mac: ENC[AES256_GCM,data:NsWyUvgbuDrivJNaVdU/0GSBTxe1S0GM2hHfiafuos8nyDo4tG25gP8jY8jKmGTRCmBJmzoywya5zE114dJ4Bqkq5lKTHopkcArM1CDWcfGGhRB2okK0U2mIJVaIF/pGIqjpaGwESqYrGN1RNRZOSgCsbSoxThIr0U+3Am7WyJI=,iv:wjrexhASjUeCbowPRSupoy6QNyj/00Fa3feDNvrdufI=,tag:xjsM/vnrguzql0JFkRto1Q==,type:str]
+  version: 3.13.3

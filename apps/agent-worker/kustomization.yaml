@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - resourcequota.yaml
+  - pvc.yaml
+  - networkpolicy.yaml
+  - deployment.yaml
+  # Tokens (SopsSecrets, values encrypted; edit with `sops <file>`):
+  - plane-token.sops.yaml
+  - github-token.sops.yaml
+
+# The worker's code, tool bootstrap, opencode config and agent prompts live
+# as real files under files/. The generated name gets a content hash, so any
+# change to them rolls the pod.
+configMapGenerator:
+  - name: agent-worker-config
+    namespace: agent-worker
+    files:
+      - files/worker.py
+      - files/bootstrap.sh
+      - files/opencode.json
+      - files/prompts/analyst.md
+      - files/prompts/developer.md
+      - files/prompts/reviewer.md

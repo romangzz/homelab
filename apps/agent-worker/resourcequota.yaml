@@ -1,0 +1,30 @@
+# One worker pod (init + main container). Limits leave room for `go test -race`
+# and golangci-lint on the worker's own CPU/RAM; the models run in Ollama.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: agent-worker-quota
+  namespace: agent-worker
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "6"
+    limits.memory: 12Gi
+    pods: "3"
+    persistentvolumeclaims: "2"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: agent-worker-limits
+  namespace: agent-worker
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        cpu: "1"
+        memory: 1Gi

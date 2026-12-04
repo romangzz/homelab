@@ -1,0 +1,22 @@
+# Finzen agent worker: runs the autonomous development cycle of
+# docs/agent-process.md against Plane project FZN and github.com/romangzz/finzen.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-worker
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: 'https://github.com/romangzz/homelab'
+    targetRevision: main
+    path: apps/agent-worker
+  destination:
+    server: 'https://kubernetes.default.svc'
+    namespace: agent-worker
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
