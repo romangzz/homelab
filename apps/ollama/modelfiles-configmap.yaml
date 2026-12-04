@@ -1,0 +1,63 @@
+# Per-model runtime profiles. A Modelfile's `num_ctx` overrides the
+# server-wide OLLAMA_CONTEXT_LENGTH (precedence: default < env < Modelfile <
+# per-request options). Derived tags share the base model's blobs, so these
+# profiles cost no extra VRAM or disk for weights.
+#
+# 32k is the coding-agent default: smaller KV cache and prefill = lower
+# latency. qwen3.8:64k is the opt-in long-session profile. Sampling params
+# are fallbacks for clients that don't send their own (OpenCode agents send
+# temperature per agent, which wins).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ollama-modelfiles
+  namespace: ai
+data:
+  qwen3.8-32k.Modelfile: |
+    FROM qwen3.8:latest
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05
+  qwen3.8-64k.Modelfile: |
+    FROM qwen3.8:latest
+    PARAMETER num_ctx 65536
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05
+  qwen3-coder-32k.Modelfile: |
+    FROM qwen3-coder:30b-a3b-q4_K_M
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05
+  gpt-oss-20b-32k.Modelfile: |
+    FROM gpt-oss:20b
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER repeat_penalty 1.05
+  north-mini-code-32k.Modelfile: |
+    FROM north-mini-code-1.0:q4_K_M
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05
+  qwen2.5-coder-32k.Modelfile: |
+    FROM qwen2.5-coder:14b
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.2
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05
+  granite-8b-32k.Modelfile: |
+    FROM granite4.1:8b-q4_K_M
+    PARAMETER num_ctx 32768
+    PARAMETER temperature 0.3
+    PARAMETER top_p 0.9
+    PARAMETER top_k 20
+    PARAMETER repeat_penalty 1.05

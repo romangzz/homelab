@@ -1,0 +1,43 @@
+# ArgoCD runs this after each sync of the ollama Application, so changing a
+# Modelfile above repoints the tag on the next sync. `ollama create` is
+# idempotent and reuses the base model's blobs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ollama-modelfiles
+  namespace: ai
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: create-models
+          image: ollama/ollama:0.32.15
+          env:
+            - name: OLLAMA_HOST
+              value: "http://ollama-service.ai.svc.cluster.local:11434"
+          command:
+            - sh
+            - -c
+            - |
+              until ollama list >/dev/null 2>&1; do sleep 2; done
+              ollama create qwen3.8:32k -f /models/qwen3.8-32k.Modelfile
+              ollama create qwen3.8:64k -f /models/qwen3.8-64k.Modelfile
+              ollama create qwen3-coder:agent32k -f /models/qwen3-coder-32k.Modelfile
+              ollama create gpt-oss:agent32k -f /models/gpt-oss-20b-32k.Modelfile
+              ollama create north-mini-code-1.0:agent32k -f /models/north-mini-code-32k.Modelfile
+              ollama create qwen2.5-coder:agent32k -f /models/qwen2.5-coder-32k.Modelfile
+              ollama create granite4.1:agent32k -f /models/granite-8b-32k.Modelfile
+          volumeMounts:
+            - name: modelfiles
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: modelfiles
+          configMap:
+            name: ollama-modelfiles

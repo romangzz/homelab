@@ -1,0 +1,125 @@
+# The Finzen agent worker (docs/agent-process.md, Phase 3). One replica, never
+# two: it processes one work item at a time and holds state on its volume.
+# Pause it by setting replicas: 0 here (or `kubectl -n agent-worker scale
+# deploy/agent-worker --replicas=0`; ArgoCD selfHeal will restore it, so
+# commit the change to keep it paused).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker
+  namespace: agent-worker
+  labels:
+    app: agent-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agent-worker
+  template:
+    metadata:
+      labels:
+        app: agent-worker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Installs pinned, checksum-verified tools onto the volume (cached
+        # across restarts) and stages opencode's config. See bootstrap.sh.
+        - name: bootstrap
+          image: golang:1.27.3-bookworm
+          command: ["sh", "/config/bootstrap.sh"]
+          securityContext: &hardened
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: &mounts
+            - { name: work, mountPath: /work }
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: worker
+          image: golang:1.27.3-bookworm
+          command: ["/work/tools/bin/python3", "-u", "/config/worker.py"]
+          securityContext: *hardened
+          env:
+            # --- what to work on
+            - { name: PLANE_URL, value: "http://plane-api.plane.svc.cluster.local:8000" }
+            - { name: PLANE_WORKSPACE, value: romangzz }
+            - { name: PLANE_PROJECT, value: FZN }
+            - { name: GITHUB_REPO, value: romangzz/finzen }
+            - { name: NTFY_URL, value: "http://ntfy-service.media.svc.cluster.local/finzen-agent" }
+            # --- models (Ollama, defined in opencode.json). The reviewer is a
+            # different model family from the developer, so it doesn't share
+            # the developer's blind spots.
+            - { name: DEV_MODEL, value: "ollama/north-mini-code-1.0:agent32k" }
+            - { name: REVIEW_MODEL, value: "ollama/qwen3.8:32k" }
+            # --- budgets (docs/agent-process.md); exhausted => Blocked
+            - { name: MAX_IMPL_ATTEMPTS, value: "3" }
+            - { name: MAX_REVIEW_ROUNDS, value: "3" }
+            - { name: MAX_CI_FIXES, value: "2" }
+            - { name: TASK_BUDGET_SECONDS, value: "7200" }
+            - { name: POLL_SECONDS, value: "120" }
+            # --- credentials, as files (read only by worker.py, stripped from
+            # the coding agents' environment)
+            - { name: PLANE_TOKEN_FILE, value: /secrets/plane/token }
+            - { name: GITHUB_TOKEN_FILE, value: /secrets/github/token }
+            # --- writable locations: the root filesystem is read-only
+            - { name: WORK_DIR, value: /work }
+            - { name: HOME, value: /work/home }
+            - { name: XDG_CONFIG_HOME, value: /work/xdg/config }
+            - { name: XDG_DATA_HOME, value: /work/xdg/data }
+            - { name: XDG_STATE_HOME, value: /work/xdg/state }
+            - { name: XDG_CACHE_HOME, value: /work/cache }
+            - { name: GOPATH, value: /work/go }
+            - { name: GOCACHE, value: /work/cache/go-build }
+            - { name: GOLANGCI_LINT_CACHE, value: /work/cache/golangci-lint }
+            - { name: GOTOOLCHAIN, value: local }
+            - { name: TMPDIR, value: /tmp }
+            - { name: PATH, value: "/work/tools/bin:/work/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
+          resources:
+            requests: { cpu: "1", memory: 2Gi }
+            limits: { cpu: "4", memory: 8Gi }
+          volumeMounts:
+            - { name: work, mountPath: /work }
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: plane-token, mountPath: /secrets/plane, readOnly: true }
+            - { name: github-token, mountPath: /secrets/github, readOnly: true }
+      volumes:
+        - name: work
+          persistentVolumeClaim:
+            claimName: agent-worker-work
+        - name: tmp
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: config
+          configMap:
+            name: agent-worker-config
+            items:
+              - { key: worker.py, path: worker.py }
+              - { key: bootstrap.sh, path: bootstrap.sh }
+              - { key: opencode.json, path: opencode.json }
+              - { key: analyst.md, path: prompts/analyst.md }
+              - { key: developer.md, path: prompts/developer.md }
+              - { key: reviewer.md, path: prompts/reviewer.md }
+        - name: plane-token
+          secret:
+            secretName: agent-worker-plane
+            defaultMode: 0440
+        - name: github-token
+          secret:
+            secretName: agent-worker-github
+            defaultMode: 0440

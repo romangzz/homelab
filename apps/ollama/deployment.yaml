@@ -31,16 +31,16 @@ spec:
           value: "1"
         - name: OLLAMA_KEEP_ALIVE
           value: "30m"
-        # Ollama defaults every model to a 4096-token context window, which
-        # is too small for agentic tool-calling (opencode et al recommend
-        # 64k+). Was capped at 32768 when the box only had one 16Gi GPU;
-        # now that the coding-tier models (qwen3.8, north-mini-code-1.0,
-        # etc.) span both GPUs (~31Gi combined), 65536 fits comfortably on
-        # everything except nemotron-3.5-lightning, which is closest to
-        # its VRAM ceiling -- don't raise this further without rechecking
-        # headroom on that one specifically.
+        # Server-wide default is 32768: smaller KV cache and prefill means
+        # lower latency per response, which matters on a single-user box.
+        # qwen3.8:64k is a Modelfile-created tag whose num_ctx overrides
+        # this default for the rare long session (see modelfiles-*.yaml).
+        # Ollama's own guidance is 64k for agents, but on 2x16Gi with a
+        # 27B dense model split across two GPUs, 32k buys real headroom.
+        # Don't raise this globally without rechecking headroom on
+        # nemotron-3.5-lightning, which is closest to its VRAM ceiling.
         - name: OLLAMA_CONTEXT_LENGTH
-          value: "65536"
+          value: "32768"
         # Single-user homelab box: one concurrent request slot means the
         # full context budget above goes to that slot instead of being
         # divided across OLLAMA_NUM_PARALLEL's default of 4 slots.

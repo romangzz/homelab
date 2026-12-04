@@ -1,0 +1,64 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "share": "disabled",
+  "permission": {
+    "edit": "allow",
+    "bash": "allow",
+    "webfetch": "deny"
+  },
+  "providers": {
+    "ollama": {
+      "name": "Ollama (homelab, in-cluster)",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "http://ollama-service.ai.svc.cluster.local:11434/v1"
+      },
+      "models": {
+        "north-mini-code-1.0:agent32k": {
+          "name": "North Mini Code 1.0 30B-A3B — 32k",
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "temperature": true
+          },
+          "limit": { "context": 32768, "input": 32768, "output": 16384 }
+        },
+        "qwen3.8:32k": {
+          "name": "Qwen 3.8 27B — 32k",
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "temperature": true
+          },
+          "limit": { "context": 32768, "input": 32768, "output": 16384 }
+        }
+      }
+    }
+  },
+  "agent": {
+    "analyst": {
+      "description": "Reads the work item, spec and code; writes an implementation plan. Read-only.",
+      "mode": "primary",
+      "temperature": 0.2,
+      "prompt": "{file:./prompts/analyst.md}",
+      "tools": { "write": false, "edit": false, "patch": false, "bash": false, "webfetch": false }
+    },
+    "developer": {
+      "description": "Implements one work item with tests until `task ci` is green.",
+      "mode": "primary",
+      "temperature": 0.2,
+      "prompt": "{file:./prompts/developer.md}",
+      "tools": { "webfetch": false }
+    },
+    "reviewer": {
+      "description": "Reviews a diff against its work item and the architecture. Read-only.",
+      "mode": "primary",
+      "temperature": 0.1,
+      "prompt": "{file:./prompts/reviewer.md}",
+      "tools": { "write": false, "edit": false, "patch": false, "bash": false, "webfetch": false }
+    }
+  }
+}

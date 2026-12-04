@@ -31,7 +31,7 @@ refinement and sprint review**; agents own the **development cycle**
 |---|---|---|
 | **Plane** (Community Edition) | `apps/plane/`, `plane.home.romangzz.com` behind Authelia | Task planner: Pages (PRD, architecture), Work items, Cycles (sprints), states, comments. API + MCP server |
 | **agent-worker** | `apps/agent-worker/` (single pod) | Orchestrator loop that runs the cycle; uses OpenCode as the coding engine |
-| **Ollama** | `apps/ollama/`, `ollama-service.ai.svc.cluster.local:11434` | Serves the developer and reviewer models (both GPUs, 64k context) |
+| **Ollama** | `apps/ollama/`, `ollama-service.ai.svc.cluster.local:11434` | Serves the developer and reviewer models (both GPUs; 32k default, `qwen3.8:64k` on demand for long sessions) |
 | **GitHub** | Project repository | Code, branches, PRs, CI. Delivery target |
 | **ntfy** | `apps/media/ntfy.yaml`, `ntfy-service.media` | Push notifications to the human |
 | **Loki / Grafana** | `apps/monitoring/` | Full agent logs (collected by Alloy automatically) |
@@ -142,7 +142,8 @@ human moves items out of `Blocked`.
 #### Models
 
 - **Developer**: the strongest coding model available in Ollama that fits
-  both GPUs with the 64k context.
+  both GPUs with the 32k default context (`qwen3.8:64k` is available for
+  unusually long sessions, at the cost of latency).
 - **Reviewer**: a different model family when possible, so it doesn't share
   the developer's blind spots. Swapping models costs seconds per task, which is
   acceptable because the cycle is sequential.
