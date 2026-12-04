@@ -19,7 +19,11 @@ spec:
       hostNetwork: true
       containers:
       - name: omada-controller
-        image: mbentley/omada-controller:6.3
+        # Pinned to the v5 line. The v6 tags ship MongoDB 8, which cannot open
+        # the v5-created WiredTiger data on omada-data-pvc and crashes until the
+        # manual DB upgrade is run (see mbentley/docker-omada-controller
+        # "mongodb_upgrade"). Do NOT bump to 6.x without doing that migration.
+        image: mbentley/omada-controller:5.15
         env:
         - name: TZ
           value: "Europe/Madrid"
