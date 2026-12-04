@@ -45,7 +45,10 @@ spec:
           - |
             set -eu
             cp -f /config-src/*.yaml /app/config/
-            for f in qb-username qb-password jellyfin-api-key; do
+            for f in qb-username qb-password jellyfin-api-key \
+                     radarr-api-key radarr-uhd-api-key \
+                     sonarr-api-key sonarr-uhd-api-key \
+                     seerr-api-key bazarr-api-key prowlarr-api-key; do
               printf '%s' "$(cat "/creds-src/$f")" > "/creds/$f"
             done
         volumeMounts:
@@ -85,6 +88,20 @@ spec:
           value: /creds/qb-password
         - name: HOMEPAGE_FILE_JELLYFIN_KEY
           value: /creds/jellyfin-api-key
+        - name: HOMEPAGE_FILE_RADARR_KEY
+          value: /creds/radarr-api-key
+        - name: HOMEPAGE_FILE_RADARR_UHD_KEY
+          value: /creds/radarr-uhd-api-key
+        - name: HOMEPAGE_FILE_SONARR_KEY
+          value: /creds/sonarr-api-key
+        - name: HOMEPAGE_FILE_SONARR_UHD_KEY
+          value: /creds/sonarr-uhd-api-key
+        - name: HOMEPAGE_FILE_SEERR_KEY
+          value: /creds/seerr-api-key
+        - name: HOMEPAGE_FILE_BAZARR_KEY
+          value: /creds/bazarr-api-key
+        - name: HOMEPAGE_FILE_PROWLARR_KEY
+          value: /creds/prowlarr-api-key
         resources:
           requests:
             cpu: 100m
@@ -124,6 +141,20 @@ spec:
             path: qb-password
           - key: jellyfin-api-key
             path: jellyfin-api-key
+          - key: radarr-api-key
+            path: radarr-api-key
+          - key: radarr-uhd-api-key
+            path: radarr-uhd-api-key
+          - key: sonarr-api-key
+            path: sonarr-api-key
+          - key: sonarr-uhd-api-key
+            path: sonarr-uhd-api-key
+          - key: seerr-api-key
+            path: seerr-api-key
+          - key: bazarr-api-key
+            path: bazarr-api-key
+          - key: prowlarr-api-key
+            path: prowlarr-api-key
       - name: creds
         emptyDir: {}
       - name: config

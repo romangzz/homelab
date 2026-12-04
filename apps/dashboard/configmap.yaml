@@ -111,21 +111,74 @@ data:
             href: https://radarr.home.romangzz.com
             description: Movie management
             siteMonitor: https://radarr.home.romangzz.com
+            widget:
+              type: radarr
+              url: http://radarr-service.media.svc.cluster.local:7878
+              key: "{{HOMEPAGE_FILE_RADARR_KEY}}"
+        - Radarr UHD:
+            icon: radarr.png
+            href: https://radarr-uhd.home.romangzz.com
+            description: 4K movie management
+            siteMonitor: https://radarr-uhd.home.romangzz.com
+            widget:
+              type: radarr
+              url: http://radarr-uhd-service.media.svc.cluster.local:7878
+              key: "{{HOMEPAGE_FILE_RADARR_UHD_KEY}}"
         - Sonarr:
             icon: sonarr.png
             href: https://sonarr.home.romangzz.com
             description: TV management
             siteMonitor: https://sonarr.home.romangzz.com
+            widget:
+              type: sonarr
+              url: http://sonarr-service.media.svc.cluster.local:8989
+              key: "{{HOMEPAGE_FILE_SONARR_KEY}}"
+        - Sonarr UHD:
+            icon: sonarr.png
+            href: https://sonarr-uhd.home.romangzz.com
+            description: 4K TV management
+            siteMonitor: https://sonarr-uhd.home.romangzz.com
+            widget:
+              type: sonarr
+              url: http://sonarr-uhd-service.media.svc.cluster.local:8989
+              key: "{{HOMEPAGE_FILE_SONARR_UHD_KEY}}"
         - Bazarr:
             icon: bazarr.png
             href: https://bazarr.home.romangzz.com
             description: Subtitle management
             siteMonitor: https://bazarr.home.romangzz.com
+            widget:
+              type: bazarr
+              url: http://bazarr-service.media.svc.cluster.local:6767
+              key: "{{HOMEPAGE_FILE_BAZARR_KEY}}"
         - Prowlarr:
             icon: prowlarr.png
             href: https://prowlarr.home.romangzz.com
             description: Indexer management
             siteMonitor: https://prowlarr.home.romangzz.com
+            widget:
+              type: prowlarr
+              url: http://prowlarr-service.media.svc.cluster.local:9696
+              key: "{{HOMEPAGE_FILE_PROWLARR_KEY}}"
+        - Seerr:
+            icon: seerr.png
+            href: https://seerr.home.romangzz.com
+            description: Media requests
+            siteMonitor: https://seerr.home.romangzz.com
+            widget:
+              type: seerr
+              url: http://seerr-service.media.svc.cluster.local:5055
+              key: "{{HOMEPAGE_FILE_SEERR_KEY}}"
+        - Cleanuparr:
+            icon: mdi-broom
+            href: https://cleanuparr.home.romangzz.com
+            description: Queue and download cleanup
+            siteMonitor: https://cleanuparr.home.romangzz.com
+        - ntfy:
+            icon: ntfy.png
+            href: https://ntfy.home.romangzz.com
+            description: Push notifications
+            siteMonitor: https://ntfy.home.romangzz.com
         - ISO Extractor:
             icon: mdi-disc
             href: https://iso-extractor.home.romangzz.com
@@ -153,6 +206,11 @@ data:
             href: https://ollama.home.romangzz.com
             description: Local model server
             siteMonitor: https://ollama.home.romangzz.com
+        - vLLM:
+            icon: mdi-engine
+            href: https://vllm.home.romangzz.com
+            description: OpenAI-compatible inference server
+            siteMonitor: https://vllm.home.romangzz.com
         - Hermes Agent:
             icon: mdi-robot-outline
             href: https://hermes.home.romangzz.com
