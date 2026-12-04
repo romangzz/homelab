@@ -9,7 +9,21 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
+  # home.romangzz.com is canonical; dashboard.home.romangzz.com is an alias
+  # (both have Omada DNS entries pointing at the cluster VIP). Any new host
+  # also needs to be listed in HOMEPAGE_ALLOWED_HOSTS in deployment.yaml,
+  # or Homepage answers 403 "Invalid host header".
   - host: home.romangzz.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: homepage
+            port:
+              number: 80
+  - host: dashboard.home.romangzz.com
     http:
       paths:
       - path: /

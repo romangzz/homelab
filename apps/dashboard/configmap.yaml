@@ -23,6 +23,11 @@ data:
         style: row
         columns: 4
 
+  # Top-of-page widget bar. Homepage only renders *information* widgets here
+  # (search, datetime, resources, glances, weather, ...). Data widgets like
+  # qbittorrent/jellyfin/uptimekuma/prometheusmetric are *service* widgets and
+  # live in a `widget:` block on a service card in services.yaml -- putting
+  # them in widgets.yaml renders literal "Missing <type>" cards.
   widgets.yaml: |
     - search:
         provider: duckduckgo
@@ -32,61 +37,70 @@ data:
         format:
           timeStyle: short
           dateStyle: short
-    - host-health:
-        type: prometheusmetric
-        section: Server
-        description: Node CPU / RAM / temperature / disk
-        icon: mdi-server
-        pin: true
-        config:
-          url: http://prometheus-k8s.monitoring.svc.cluster.local:9090
-          refreshInterval: 15000
-          metrics:
-            - query: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
-              label: CPU
-              format:
-                type: text
-                suffix: " %"
-            - query: 100 - ((node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100)
-              label: RAM
-              format:
-                type: text
-                suffix: " %"
-            - query: node_hwmon_temp_celsius
-              label: Temp
-              format:
-                type: text
-                suffix: " °C"
-            - query: 100 - ((node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100)
-              label: Disk /
-              format:
-                type: text
-                suffix: " %"
-    - uptime-kuma:
-        type: uptimekuma
-        section: Server
-        description: Service uptime (Uptime Kuma)
-        icon: mdi-heart-pulse
-        pin: true
-        config:
-          url: https://uptime-kuma.home.romangzz.com
-          slug: homelab-status
 
   bookmarks.yaml: |
     []
 
   services.yaml: |
+    - Server:
+        - Node Health:
+            icon: mdi-server
+            href: https://grafana.home.romangzz.com
+            description: Node CPU / RAM / temperature / disk
+            widget:
+              type: prometheusmetric
+              url: http://prometheus-k8s.monitoring.svc.cluster.local:9090
+              refreshInterval: 15000
+              metrics:
+                - label: CPU
+                  query: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+                  format:
+                    type: text
+                    suffix: " %"
+                - label: RAM
+                  query: 100 - ((node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100)
+                  format:
+                    type: text
+                    suffix: " %"
+                - label: Temp
+                  query: avg(node_hwmon_temp_celsius)
+                  format:
+                    type: text
+                    suffix: " °C"
+                - label: Disk /
+                  query: 100 - ((node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100)
+                  format:
+                    type: text
+                    suffix: " %"
+        - Uptime Kuma:
+            icon: mdi-heart-pulse
+            href: https://uptime-kuma.home.romangzz.com
+            description: Service uptime via status page
+            widget:
+              type: uptimekuma
+              url: http://uptime-kuma-service.uptime-kuma.svc.cluster.local
+              slug: homelab-status
+
     - Media:
         - Jellyfin:
             icon: jellyfin.png
             href: https://jellyfin.home.romangzz.com
             description: Watch movies & TV
             siteMonitor: https://jellyfin.home.romangzz.com
+            widget:
+              type: jellyfin
+              url: http://jellyfin-service.media.svc.cluster.local:8096
+              key: "{{HOMEPAGE_FILE_JELLYFIN_KEY}}"
         - qBittorrent:
             icon: qbittorrent.png
             href: https://qbittorrent.home.romangzz.com
             description: Torrent client, VPN-routed
             siteMonitor: https://qbittorrent.home.romangzz.com
+            widget:
+              type: qbittorrent
+              url: http://qbittorrent-service.media.svc.cluster.local:8080
+              username: "{{HOMEPAGE_FILE_QBIT_USER}}"
+              password: "{{HOMEPAGE_FILE_QBIT_PASS}}"
         - Radarr:
             icon: radarr.png
             href: https://radarr.home.romangzz.com
