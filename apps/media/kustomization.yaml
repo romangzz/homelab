@@ -30,4 +30,5 @@ resources:
   - ntfy.yaml
   - seerr.yaml
   - backup-cronjob.yaml
+  - media-merge.yaml
 
