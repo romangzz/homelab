@@ -5,8 +5,8 @@
 # versions inside a single folder -- and TRaSH-style file names never satisfy its
 # prefix rule) is written up in docs/quality-selection.md.
 #
-# DRY RUN BY DEFAULT: the job logs the links it would create and changes nothing.
-# Review it, then set MERGE_DRY_RUN to "false" to build the tree:
+# Live: MERGE_DRY_RUN is "false", so each run builds and prunes the tree. Set it
+# back to "true" to audit a change without touching anything, and read it with:
 #   k3s kubectl -n media create job --from=cronjob/media-merge media-merge-now
 #   k3s kubectl -n media logs job/media-merge-now
 #
@@ -79,9 +79,9 @@ spec:
               value: "http://sonarr-uhd-service:8989"
             - name: LIBRARY_ROOT
               value: "/data/media/library"
-            # Flip to "false" only after reviewing a dry-run log.
+            # Enabled 2026-12-05 after a dry run reported 1268 links and 0 warnings.
             - name: MERGE_DRY_RUN
-              value: "true"
+              value: "false"
             # readOnlyRootFilesystem: keep CPython from trying to write __pycache__.
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"

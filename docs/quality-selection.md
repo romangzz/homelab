@@ -14,7 +14,7 @@ industry/forum context behind it. Scope is the existing media stack (`radarr`/`r
 | **Is your two-instance design wrong?** | No. It is the documented way to get both renditions of one title, because Radarr/Sonarr track **one file per movie/episode** ([Servarr wiki](https://wiki.servarr.com/radarr/installation/multiple-instances), [Umbrel Radarr note](https://apps.umbrel.com/app/radarr), [Radarr#2203 open since 2017](https://github.com/Radarr/Radarr/issues/2203)) |
 | **What blocks play-time choice today?** | `movies/` and `movies-uhd/` are separate roots, so Jellyfin sees **two separate tiles**, not one item with two versions. Jellyfin versions require the files to be **in the same folder** with an exact filename prefix ([docs](https://jellyfin.org/docs/general/server/media/movies/)) |
 | **Recommended fix** | A generated **merged library view** (`/data/media/library/…`) with clean `- FHD` / `- UHD` link names, both pointing at the existing files. Jellyfin scans only that. One tile, a version dropdown, household picks per playback |
-| **Status here** | Implemented in this change as the `media-merge` CronJob — **dry-run by default**, so nothing moves until the log is reviewed and `MERGE_DRY_RUN` is flipped. Cutover + verification: §7 |
+| **Status** | `media-merge` is merged and **live** (enabled 2026-12-05 after a clean dry run). The remaining step is the manual Jellyfin repoint in §7 |
 | **Label choice matters** | `2160p`-style labels force the highest resolution to be the **default** for every device. `FHD`/`UHD` labels (no digits) fall back to alphabetical order → **FHD default, UHD opt-in**, which is what you want while Jellyfin has no GPU transcoding enabled |
 | **Cheapest immediate win** | Seerr UI only: tick `4K Server` + `Default 4K Server` on the `-uhd` instances and grant `Request 4K` → household gets **Request / Request in 4K** buttons. No manifests, works on v3.5.2 |
 | **Do not do** | Point both instances at the same root folder. Radarr will fight over the folder and can delete the sibling tier ([r/radarr](https://www.reddit.com/r/radarr/comments/iog4uq/two_radarr_instances/), TRaSH: "you can not use the same root (media library) folder for both instances") |
@@ -400,7 +400,7 @@ titles than the FHD instance, so it looks independently curated — check Settin
 Seerr's unshipped 4K badge ([discussion #3158](https://github.com/seerr-team/seerr/discussions/3158)),
 and Cleanuparr covering both instances.
 
-## 7. Implemented: `media-merge` (dry-run by default)
+## 7. Implemented: `media-merge` (live since 2026-12-05)
 
 Added in this change:
 
@@ -422,25 +422,27 @@ planned 1268 links with 0 collisions and 0 warnings.
 
 ### Cutover runbook
 
-Nothing in git can change Jellyfin's library paths (that is UI state in `jellyfin-config-pvc`), so the
-order matters and step 4 is manual.
+Nothing in git can change Jellyfin's library paths (that is UI state in `jellyfin-config-pvc`), so
+**steps 4–6 are manual**. Steps 1–3 are done.
 
-1. **Back up Jellyfin first.** `media-config-backup` is `suspend: true` and has no restic repository,
-   so take a manual copy now:
-   `k3s kubectl -n media exec deploy/jellyfin -- tar czf - /config/data | ssh <off-host> 'cat > jellyfin-config.tgz'`
-2. Let ArgoCD sync, then inspect a dry run without waiting for the schedule:
+1. ✅ **Backed up Jellyfin off-node** (2026-12-05). `media-config-backup` is still `suspend: true`
+   with no restic repository, and Jellyfin's own `/config/data/SQLiteBackups` was **empty**, so this
+   was the only copy. `/config` is ~2.6 GB (2.3 GB of it `metadata/`), streamed to another host and
+   verified with `gzip -t` + a member check for `config/data/jellyfin.db`. `jellyfin.db-wal` was
+   0 bytes at the time, so the hot copy is consistent. **Enable restic as a real follow-up.**
    ```
-   k3s kubectl -n media create job --from=cronjob/media-merge media-merge-check
-   k3s kubectl -n media logs job/media-merge-check | tail -5
+   ssh <server> 'k3s kubectl -n media exec deploy/jellyfin -- tar cf - /config' | gzip -1 > jellyfin-config.tgz
    ```
-   Expect `planned=1268`, no `WARN` lines.
-3. Flip `MERGE_DRY_RUN` to `"false"` in `apps/media/media-merge.yaml`, commit, sync, and re-trigger the
-   job. Confirm on the host: `ls /mnt/media/media/library/movies | wc -l` (≈119) and
-   `stat -c '%h %s' "$(find /mnt/media/media/library/movies/Dune* -name '* - FHD.mkv')"` (link count ≥2).
+2. ✅ Merged and synced (`media-stack` app Synced/Healthy), then dry-ran the deployed job:
+   `planned=1268`, `warnings=0`.
+3. ✅ `MERGE_DRY_RUN` set to `"false"` and the job re-triggered; `library/` built from both tiers.
 4. In Jellyfin **Dashboard → Libraries**: add the `movies` library path `/data/media/library/movies`
    (and `/data/media/library/tv` for shows), verify a known dual-tier title (`Dune`) shows **one** tile
    with a two-entry version dropdown, then remove the old paths `/data/media/movies`,
    `/data/media/movies-uhd`, `/data/media/tv`, `/data/media/tv-uhd`. Trigger a library scan.
+   If Jellyfin offers to delete files for the removed items, **decline** — and note that item IDs are
+   path-derived, so this is a re-identification: watched state survives through the IMDb/TMDb user
+   data keys, but expect a long scan and a trickplay/transcode-cache rebuild.
 5. Check the four behaviours the design depends on: dropdown labels read `FHD`/`UHD` (not filenames),
    **FHD is the default**, Spanish subtitles appear on *both* versions, and marking played propagates
    across the version group.
