@@ -1,0 +1,614 @@
+# Publishes /data/media/library: one folder per title holding one hardlink per
+# quality tier, so Jellyfin shows a single item with an FHD/UHD version picker
+# instead of two duplicate tiles. The reasoning (Radarr/Sonarr track one file per
+# title, so both renditions need two instances, while Jellyfin only groups
+# versions inside a single folder -- and TRaSH-style file names never satisfy its
+# prefix rule) is written up in docs/quality-selection.md.
+#
+# DRY RUN BY DEFAULT: the job logs the links it would create and changes nothing.
+# Review it, then set MERGE_DRY_RUN to "false" to build the tree:
+#   k3s kubectl -n media create job --from=cronjob/media-merge media-merge-now
+#   k3s kubectl -n media logs job/media-merge-now
+#
+# Credentials reuse unpackerr-secret on purpose: that Secret already holds these
+# exact four *arr API keys in this namespace, so a second SopsSecret would just be
+# another encrypted copy of the same values, free to drift on rotation.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: media-merge
+spec:
+  # Every 30 minutes: a fresh import should reach Jellyfin without waiting for a
+  # nightly window, and a run is a handful of API reads plus link() calls.
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      # A stalled *arr request must not leave the Job hanging until the next slot.
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          # media-merge-egress below selects the Job's pods by this label.
+          labels:
+            app.kubernetes.io/name: media-merge
+        spec:
+          restartPolicy: Never
+          # Same node as Jellyfin: media-pvc is a local-volume PV on this host, so
+          # the merged tree is only readable where the library is scanned.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                    - jellyfin
+                topologyKey: "kubernetes.io/hostname"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+          - name: merge
+            image: python:3.13-alpine
+            command: ["python3", "/scripts/merge_versions.py"]
+            securityContext:
+              allowPrivilegeEscalation: false
+              # Everything it writes goes to the mounted PVC, not the image root.
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            envFrom:
+            - secretRef:
+                name: unpackerr-secret
+            env:
+            - name: RADARR_URL
+              value: "http://radarr-service:7878"
+            - name: RADARR_UHD_URL
+              value: "http://radarr-uhd-service:7878"
+            - name: SONARR_URL
+              value: "http://sonarr-service:8989"
+            - name: SONARR_UHD_URL
+              value: "http://sonarr-uhd-service:8989"
+            - name: LIBRARY_ROOT
+              value: "/data/media/library"
+            # Flip to "false" only after reviewing a dry-run log.
+            - name: MERGE_DRY_RUN
+              value: "true"
+            # readOnlyRootFilesystem: keep CPython from trying to write __pycache__.
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: TZ
+              value: "Europe/Madrid"
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+            volumeMounts:
+            # Read-write deliberately: the job creates hardlinks here. It writes
+            # only under library/ and never into a *arr root folder.
+            - name: media
+              mountPath: /data
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+          volumes:
+          - name: media
+            persistentVolumeClaim:
+              claimName: media-pvc
+          - name: scripts
+            configMap:
+              name: media-merge-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: media-merge-script
+data:
+  merge_versions.py: |
+    #!/usr/bin/env python3
+    """Build a merged, version-labelled view of the FHD and UHD libraries.
+
+    Both *arr tiers keep their own root folder because Radarr/Sonarr track one file
+    per title -- two renditions of one movie require two instances. That also means
+    Jellyfin sees each title twice (two tiles, two watch states) and offers no way
+    to pick a quality.
+
+    This job publishes a third tree that Jellyfin scans *instead* of the two roots:
+
+        library/movies/Dune (2021) [imdbid-tt1145540]/
+        |-- Dune (2021) [imdbid-tt1145540] - FHD.mkv   \\  hardlinks into
+        `-- Dune (2021) [imdbid-tt1145540] - UHD.mkv   /  movies/ and movies-uhd/
+
+    Why hardlinks: media-pvc is one filesystem (/mnt/media), so a second name for
+    the same inode costs zero bytes, and the *arr instances never scan library/, so
+    they cannot rename or delete a tier they do not manage.
+
+    Why the labels are FHD/UHD and not 2160p/1080p: Jellyfin sorts versions whose
+    name ends in "<digits>p" by resolution *descending* and makes the first entry
+    the default, which would silently push every device onto the 4K file -- and this
+    server has no GPU enabled, so that means a CPU transcode. "FHD"/"UHD" contain no
+    digits, so the list falls back to alphabetical order: FHD is the default, UHD is
+    an explicit choice. Naming has to satisfy VideoListResolver.IsEligibleForMulti-
+    Version (every file starts with the folder's name, and the remainder begins with
+    " - "/"_"/"." or is a complete [...] group) -- which TRaSH-style names such as
+    `[Bluray-2160p][x265]-GRP` do not, so these links carry a synthetic clean name.
+
+    Dry run by default (MERGE_DRY_RUN=true): reports what it would do, touches
+    nothing. Review the log, then flip the env var in apps/media/media-merge.yaml.
+    """
+
+    import json
+    import os
+    import re
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+
+    DRY_RUN = os.environ.get("MERGE_DRY_RUN", "true").strip().lower() in ("1", "true", "yes")
+    LIBRARY = os.environ.get("LIBRARY_ROOT", "/data/media/library").rstrip("/")
+    MOVIES_KIND = "movies"
+    TV_KIND = "tv"
+    UHD_RESOLUTION = int(os.environ.get("UHD_RESOLUTION", "2160"))
+    PROVIDER_IDS = os.environ.get("INCLUDE_PROVIDER_ID", "true").strip().lower() in ("1", "true", "yes")
+    # Paths the real media lives under. Only links pointing here are ours to prune.
+    SOURCE_ROOTS = tuple(
+        os.path.normpath(p) + "/"
+        for p in (
+            os.environ.get("SOURCE_ROOT_MOVIES_FHD", "/data/media/movies"),
+            os.environ.get("SOURCE_ROOT_MOVIES_UHD", "/data/media/movies-uhd"),
+            os.environ.get("SOURCE_ROOT_TV_FHD", "/data/media/tv"),
+            os.environ.get("SOURCE_ROOT_TV_UHD", "/data/media/tv-uhd"),
+        ) if p
+    )
+    # Jellyfin will not parse these characters, and ":" survives Radarr's own
+    # replaceIllegalCharacters, so titles like "Thor: Ragnarok" need it handled here.
+    ILLEGAL = re.compile(r'[<>:"/\\|?*]')
+    # Sidecars Jellyfin resolves next to the video file being played.
+    SIDECAR_EXT = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx",
+                   ".ac3", ".eac3", ".dts", ".truehd", ".m4a", ".mp3", ".wav"}
+    DISC_MARKERS = ("/bdmv/", "/video_ts/")
+
+    STATS = {"hardlink": 0, "symlink": 0, "planned": 0, "skip": 0,
+             "pruned": 0, "kept": 0, "warn": 0}
+
+
+    def log(action, msg):
+        print(f"[{action}] {msg}", flush=True)
+
+
+    def warn(msg):
+        STATS["warn"] += 1
+        log("WARN", msg)
+
+
+    def env(name, default=""):
+        return os.environ.get(name, default).strip()
+
+
+    def api_get(base, key, path):
+        """GET a *arr endpoint, retrying the transient failures a busy instance returns."""
+        last = None
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(base.rstrip("/") + path,
+                                             headers={"X-Api-Key": key, "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    return json.load(resp)
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
+                last = exc
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (400, 401, 403, 404):
+                    break  # a bad key or path will not fix itself: fail now, not after 4 waits
+                time.sleep(2 * (attempt + 1))
+        raise RuntimeError(f"{base}{path}: {last!r}")
+
+
+    def sanitize(name):
+        return ILLEGAL.sub("-", str(name)).strip().strip(".")
+
+
+    def is_disc(path):
+        return any(marker in path.lower() for marker in DISC_MARKERS)
+
+
+    def resolution(quality_block):
+        return (((quality_block or {}).get("quality") or {}).get("resolution")) or 0
+
+
+    def tier_label(res, instance_hint="FHD"):
+        """Label a file by its real resolution, not by which instance grabbed it.
+
+        res == 0 means Radarr/Sonarr could not parse a resolution (a bare .m2ts, an
+        unusual release name), so fall back to the instance the file came from.
+        """
+        if res == 0:
+            return instance_hint
+        return "UHD" if res >= UHD_RESOLUTION else "FHD"
+
+
+    def make_link(src, dst):
+        """Point dst at src using the cheapest primitive that works."""
+        if os.path.lexists(dst):
+            if not os.path.islink(dst) and os.lstat(dst).st_nlink < 2:
+                # A regular file in library/ that this job did not create. Never touch it.
+                STATS["kept"] += 1
+                warn(f"unmanaged regular file in the merged tree, left alone: {dst}")
+                return
+            try:
+                if os.path.samestat(os.lstat(src), os.lstat(dst)):
+                    STATS["skip"] += 1
+                    return
+            except OSError:
+                pass
+            if DRY_RUN:
+                STATS["planned"] += 1
+                log("plan", f"replace {dst}")
+                return
+            os.remove(dst)
+        elif DRY_RUN:
+            STATS["planned"] += 1
+            log("plan", f"{dst} -> {os.path.relpath(src, os.path.dirname(LIBRARY))}")
+            return
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            os.link(src, dst)
+            STATS["hardlink"] += 1
+            log("hardlink", f"{dst} -> {os.path.relpath(src, os.path.dirname(LIBRARY))}")
+        except OSError as exc:
+            if exc.errno != 18:  # EXDEV: the single-filesystem assumption no longer holds
+                raise
+            os.symlink(src, dst)
+            STATS["symlink"] += 1
+            log("symlink", f"{dst} -> {src}")
+
+
+    def link_sidecars(src, dst_stem):
+        """Mirror subtitle/audio sidecars, keeping each version's own prefix.
+
+        A subtitle named `X.es.srt` beside the source becomes
+        `<Title> (Year) - UHD.es.srt`, so Jellyfin attaches it to the UHD version
+        (and only that version) instead of the whole group.
+        """
+        folder, base = os.path.split(src)
+        stem = os.path.splitext(base)[0]
+        try:
+            siblings = sorted(os.listdir(folder))
+        except OSError:
+            return
+        for name in siblings:
+            path = os.path.join(folder, name)
+            if name == base or not os.path.isfile(path):
+                continue
+            other_stem, ext = os.path.splitext(name)
+            if ext.lower() not in SIDECAR_EXT or not other_stem.startswith(stem):
+                continue
+            make_link(path, f"{dst_stem}{other_stem[len(stem):]}{ext}")
+
+
+    def make_link_dir(src, dst):
+        """Jellyfin cannot version a BDMV/VIDEO_TS folder, so expose it whole."""
+        if os.path.lexists(dst):
+            if not os.path.islink(dst):
+                warn(f"expected a directory symlink at {dst}, leaving it alone")
+                return
+            if os.path.realpath(dst) == os.path.realpath(src):
+                STATS["skip"] += 1
+                return
+            if DRY_RUN:
+                STATS["planned"] += 1
+                log("plan", f"repoint dir symlink {dst} -> {src}")
+                return
+            os.remove(dst)
+        elif DRY_RUN:
+            STATS["planned"] += 1
+            log("plan", f"dir symlink {dst} -> {src}")
+            return
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.symlink(src, dst)
+        STATS["symlink"] += 1
+        log("symlink-dir", f"{dst} -> {src}")
+
+
+    def collect_movies():
+        """tmdbId -> {folder, name, ids, versions{label: {src,size,ext}}, disc}."""
+        titles = {}
+        for url_var, key_var, hint in (("RADARR_URL", "RADARR_API_KEY", "FHD"),
+                                       ("RADARR_UHD_URL", "RADARR_UHD_API_KEY", "UHD")):
+            base, key = env(url_var), env(key_var)
+            if not base or not key:
+                warn(f"{url_var} or {key_var} unset; that Radarr instance is skipped")
+                continue
+            for movie in api_get(base, key, "/api/v3/movie"):
+                mfile = movie.get("movieFile")
+                if not mfile or not mfile.get("path"):
+                    continue  # monitored but not downloaded: nothing to publish
+                path = mfile["path"]
+                tmdb = movie.get("tmdbId") or f"title:{sanitize(movie.get('title', path))}"
+                entry = titles.setdefault(tmdb, {
+                    "folder": os.path.basename(os.path.dirname(path)),
+                    "name": sanitize(movie.get("title") or os.path.basename(path)),
+                    "ids": {"imdbid": movie.get("imdbId"), "tmdbid": movie.get("tmdbId")},
+                    "versions": {},
+                    "disc": False,
+                })
+                label = tier_label(resolution(mfile.get("quality")), hint)
+                size = mfile.get("size") or 0
+                previous = entry["versions"].get(label)
+                if previous and previous["size"] >= size:
+                    continue  # two files claimed the same tier label: keep the bigger one
+                entry["versions"][label] = {"src": path, "size": size, "ext": os.path.splitext(path)[1] or ".mkv"}
+                entry["disc"] = entry["disc"] or is_disc(path)
+        return titles
+
+
+    def collect_series():
+        """tvdbId -> {folder, name, ids, seasons{season: {(label, eps): file}}}."""
+        titles = {}
+        for url_var, key_var, hint in (("SONARR_URL", "SONARR_API_KEY", "FHD"),
+                                       ("SONARR_UHD_URL", "SONARR_UHD_API_KEY", "UHD")):
+            base, key = env(url_var), env(key_var)
+            if not base or not key:
+                warn(f"{url_var} or {key_var} unset; that Sonarr instance is skipped")
+                continue
+            for series in api_get(base, key, "/api/v3/series"):
+                if not (series.get("statistics") or {}).get("episodeFileCount"):
+                    continue
+                sid = series["id"]
+                path = series.get("path") or ""
+                if not path:
+                    warn(f"series {series.get('title')} has no path; skipped")
+                    continue
+                files = {f["id"]: f for f in api_get(base, key, f"/api/v3/episodefile?seriesId={sid}")}
+                episodes_by_file = {}
+                for ep in api_get(base, key, f"/api/v3/episode?seriesId={sid}"):
+                    if ep.get("hasFile") and ep.get("episodeFileId"):
+                        episodes_by_file.setdefault(ep["episodeFileId"], []).append(
+                            (ep["seasonNumber"], ep["episodeNumber"]))
+                tvdb = series.get("tvdbId") or f"title:{sanitize(series.get('title', sid))}"
+                entry = titles.setdefault(tvdb, {
+                    "folder": os.path.basename(path.rstrip("/")),
+                    "name": sanitize(series.get("title") or str(sid)),
+                    "ids": {"imdbid": series.get("imdbId"), "tvdbid": series.get("tvdbid")},
+                    "seasons": {},
+                })
+                for file_id, placements in episodes_by_file.items():
+                    mfile = files.get(file_id)
+                    if not mfile:
+                        continue
+                    src = os.path.join(path, mfile["relativePath"])
+                    if not os.path.exists(src):
+                        warn(f"{series.get('title')}: Sonarr lists a file that is not on disk, skipped: {src}")
+                        continue
+                    placements.sort()
+                    season = placements[0][0]
+                    eps = sorted({number for _, number in placements})
+                    label = tier_label(resolution(mfile.get("quality")), hint)
+                    slot = entry["seasons"].setdefault(season, {})
+                    size = mfile.get("size") or 0
+                    previous = slot.get((label, tuple(eps)))
+                    if previous and previous["size"] >= size:
+                        continue
+                    slot[(label, tuple(eps))] = {
+                        "src": src, "size": size, "season": season, "eps": eps,
+                        "ext": os.path.splitext(src)[1] or ".mkv",
+                    }
+        return titles
+
+
+    def folder_name(entry, id_order=("imdbid", "tmdbid")):
+        """Merged folder name: the name the arr chose, plus a provider ID tag.
+
+        The ID makes the item's identity independent of a title's spelling, and
+        Jellyfin 12 accepts imdb/tmdb/tvdb IDs in () [] or {} with - or =.
+        """
+        base = sanitize(entry.get("folder") or entry["name"])
+        if PROVIDER_IDS:
+            for kind in id_order:
+                value = entry.get("ids", {}).get(kind)
+                if value:
+                    return f"{base} [{kind}-{value}]"
+        return base
+
+
+    def publish_movies():
+        root = os.path.join(LIBRARY, MOVIES_KIND)
+        files, dirs = set(), {root}
+        for entry in collect_movies().values():
+            name = folder_name(entry)
+            target = os.path.join(root, name)
+            if entry["disc"]:
+                best = max(entry["versions"].values(), key=lambda v: v["size"])
+                if len(entry["versions"]) > 1:
+                    warn(f"{name}: Jellyfin cannot version a BDMV/VIDEO_TS folder, publishing only the largest")
+                make_link_dir(os.path.dirname(best["src"]), target)
+                dirs.add(target)
+                continue
+            for label, version in sorted(entry["versions"].items()):
+                stem = os.path.join(target, f"{name} - {label}")
+                make_link(version["src"], stem + version["ext"])
+                link_sidecars(version["src"], stem)
+                files.add(stem + version["ext"])
+            dirs.add(target)
+        return files, dirs
+
+
+    def publish_series():
+        root = os.path.join(LIBRARY, TV_KIND)
+        files, dirs = set(), {root}
+        for entry in collect_series().values():
+            show = folder_name(entry, id_order=("tvdbid", "imdbid"))
+            show_dir = os.path.join(root, show)
+            dirs.add(show_dir)
+            for season, slots in sorted(entry["seasons"].items()):
+                season_dir = os.path.join(show_dir, f"Season {season:02d}")
+                dirs.add(season_dir)
+                for (label, _eps), version in sorted(slots.items()):
+                    eps = version["eps"]
+                    stamp = f"S{season:02d}E{eps[0]:02d}"
+                    if len(eps) > 1:
+                        stamp += f"-E{eps[-1]:02d}"
+                    stem = os.path.join(season_dir, f"{entry['name']} {stamp} - {label}")
+                    make_link(version["src"], stem + version["ext"])
+                    link_sidecars(version["src"], stem)
+                    files.add(stem + version["ext"])
+        return files, dirs
+
+
+    def owned(path):
+        """True when this entry is ours to delete: a link into a source root, or broken."""
+        try:
+            if os.path.islink(path):
+                target = os.path.realpath(path)
+                return (not os.path.exists(path)) or target.startswith(SOURCE_ROOTS)
+            if os.lstat(path).st_nlink < 2:
+                return False
+            return os.path.realpath(path).startswith(SOURCE_ROOTS)
+        except OSError:
+            return False
+
+
+    def prune(files, dirs):
+        for kind in (MOVIES_KIND, TV_KIND):
+            base = os.path.join(LIBRARY, kind)
+            if not os.path.isdir(base):
+                continue
+            # followlinks=False: a BDMV dir symlink is walked as an entry, not a subtree.
+            for dirpath, dirnames, filenames in os.walk(base, topdown=False, followlinks=False):
+                for name in filenames:
+                    path = os.path.join(dirpath, name)
+                    if path in files:
+                        continue
+                    if not owned(path):
+                        STATS["kept"] += 1
+                        warn(f"not managed by this job, left in place: {path}")
+                        continue
+                    if DRY_RUN:
+                        STATS["planned"] += 1
+                        log("plan", f"prune {path}")
+                        continue
+                    os.remove(path)
+                    STATS["pruned"] += 1
+                    log("prune", path)
+                for name in dirnames:
+                    path = os.path.join(dirpath, name)
+                    if os.path.islink(path) and path not in dirs:
+                        if DRY_RUN:
+                            STATS["planned"] += 1
+                            log("plan", f"prune dir symlink {path}")
+                            continue
+                        os.remove(path)
+                        STATS["pruned"] += 1
+                        log("prune-dir", path)
+                if dirpath not in dirs:
+                    try:
+                        if not os.listdir(dirpath):
+                            if DRY_RUN:
+                                STATS["planned"] += 1
+                                log("plan", f"rmdir {dirpath}")
+                            else:
+                                os.rmdir(dirpath)
+                                STATS["pruned"] += 1
+                                log("rmdir", dirpath)
+                    except OSError:
+                        pass
+
+
+    def notify(message):
+        url = env("NTFY_URL")
+        if not url or env("NTFY_NOTIFY", "on-error") == "never":
+            return
+        try:
+            req = urllib.request.Request(url, data=message.encode(),
+                                         headers={"Title": "media-merge", "Priority": "3"})
+            urllib.request.urlopen(req, timeout=15).read()
+        except Exception as exc:  # never let a notification failure hide the real error
+            warn(f"ntfy notification failed: {exc!r}")
+
+
+    def summary():
+        return (f"dry_run={DRY_RUN} hardlinks={STATS['hardlink']} symlinks={STATS['symlink']} "
+                f"planned={STATS['planned']} unchanged={STATS['skip']} pruned={STATS['pruned']} "
+                f"kept={STATS['kept']} warnings={STATS['warn']}")
+
+
+    def main():
+        normalised = os.path.normpath(LIBRARY)
+        for root in SOURCE_ROOTS:
+            if normalised == os.path.normpath(root).rstrip("/") or normalised.startswith(os.path.normpath(root)):
+                raise RuntimeError(f"LIBRARY_ROOT {LIBRARY} is inside a source root {root}; refusing to merge")
+        for kind in (MOVIES_KIND, TV_KIND):
+            if not DRY_RUN:
+                os.makedirs(os.path.join(LIBRARY, kind), exist_ok=True)
+        movie_files, movie_dirs = publish_movies()
+        series_files, series_dirs = publish_series()
+        prune(movie_files | series_files,
+              movie_dirs | series_dirs | {os.path.join(LIBRARY, k) for k in (MOVIES_KIND, TV_KIND)})
+        log("done", summary())
+        if STATS["warn"] and env("NTFY_ON_WARN", "false").strip().lower() in ("1", "true", "yes"):
+            notify(summary())
+
+
+    if __name__ == "__main__":
+        try:
+            main()
+        except Exception as exc:
+            log("error", repr(exc))
+            notify(f"FAILED: {exc!r}")
+            sys.exit(1)
+---
+# Like unpackerr and iso-extractor, this job has no internet dependency: it reads
+# four in-cluster *arr APIs and may post to ntfy. Extend only with the reasoning
+# in the header comment of apps/media/networkpolicy.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: media-merge-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: media-merge
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchExpressions:
+            - key: app
+              operator: In
+              values:
+              - radarr
+              - radarr-uhd
+              - sonarr
+              - sonarr-uhd
+      ports:
+        - protocol: TCP
+          port: 7878
+        - protocol: TCP
+          port: 8989
+    - to:
+        - podSelector:
+            matchLabels:
+              app: ntfy
+      ports:
+        - protocol: TCP
+          port: 80
