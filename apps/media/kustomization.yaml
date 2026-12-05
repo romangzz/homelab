@@ -19,6 +19,7 @@ resources:
   - prowlarr.yaml
   - flaresolverr.yaml
   - bazarr.yaml
+  - bazarr-uhd.yaml
   - whisper.yaml
   - subgen.yaml
   - unpackerr-secret.sops.yaml

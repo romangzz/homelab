@@ -1,0 +1,71 @@
+# Capacity guardrail for the shared media volume.
+#
+# Why this is an alert and not a ResourceQuota: `requests.storage` counts PVC
+# *requests*, and every quality tier shares one 15 Ti media-pvc
+# (apps/media/pvc.yaml), so the namespace already declares ~15.1 Ti of
+# requests while 12 Ti is actually written. A quota therefore cannot bound the
+# UHD tier at all -- it would only block someone adding a new PVC. Actual free
+# space on /mnt/media has to be watched.
+#
+# Why it matters now: movies-uhd holds ~6 TiB (radarr-uhd, 117 files) and a
+# single 4K remux grab is 60-90 GB, so the tier can consume the remaining 2.7 TiB
+# without anybody touching the array. qBittorrent's downloads, both *arr roots,
+# the merged library view and Jellyfin all sit on the same ext4 filesystem, so
+# filling it stops imports (and eventually downloads) rather than just 4K.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: media-disk-alerts
+  namespace: monitoring
+  labels:
+    # The chart's default ruleSelector only loads rules with this label.
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: media-disk
+      rules:
+        - alert: MediaDiskSpaceLow
+          expr: node_filesystem_avail_bytes{job="node-exporter",mountpoint="/mnt/media"} < 1e12
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Media volume under 1 TB free on {{ $labels.instance }}"
+            description: >-
+              /mnt/media has {{ $value | humanize1024 }}B available. Still
+              enough for several 4K grabs, but this is the point to trim:
+              `du -sh /mnt/media/*` (torrents vs media) and
+              `du -sh /mnt/media/media/*` (movies-uhd is normally the largest).
+              Stalled downloads are Cleanuparr's job; completed-but-unimported
+              ones are Unpackerr's.
+
+        - alert: MediaDiskSpaceCritical
+          expr: node_filesystem_avail_bytes{job="node-exporter",mountpoint="/mnt/media"} < 4e11
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Media volume under 400 GB free on {{ $labels.instance }}"
+            description: >-
+              /mnt/media has {{ $value | humanize1024 }}B available, which is
+              fewer than five 4K remuxes. Radarr/Sonarr import will start
+              failing (raise Settings → Media Management → Minimum Free Space
+              above your largest expected grab if it has not already), and
+              qBittorrent can stall the VPN sidecar's writes. Free space before
+              deleting anything blind: check the download directory for
+              completed torrents that were already hardlinked into the library.
+
+        - alert: MediaDiskFillingFast
+          # Catches a runaway grab loop (a profile that keeps upgrading, or a
+          # re-download storm) a day ahead of the static thresholds.
+          expr: predict_linear(node_filesystem_avail_bytes{job="node-exporter",mountpoint="/mnt/media"}[6h], 86400) < 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Media volume projected full within 24h on {{ $labels.instance }}"
+            description: >-
+              At the last 6 hours' rate /mnt/media runs out of space within a
+              day. Look for an import loop: Unpackerr retrying a failing
+              archive, or both *arr tiers chasing the same release after a
+              Recyclarr profile change.

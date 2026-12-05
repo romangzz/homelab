@@ -100,6 +100,20 @@ spec:
     requests:
       storage: 10Gi
 ---
+# Config DB for the UHD-tier Bazarr (apps/media/bazarr-uhd.yaml). Separate from
+# bazarr-config-pvc because the two instances must not share a database -- that
+# is the whole point of running a second one.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bazarr-uhd-config-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
