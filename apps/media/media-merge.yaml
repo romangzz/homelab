@@ -163,8 +163,12 @@ data:
     UHD_RESOLUTION = int(os.environ.get("UHD_RESOLUTION", "2160"))
     PROVIDER_IDS = os.environ.get("INCLUDE_PROVIDER_ID", "true").strip().lower() in ("1", "true", "yes")
     # Paths the real media lives under. Only links pointing here are ours to prune.
+    # Resolved on purpose: inside the job's container /data/media/... realpaths to
+    # the PV's host path (/mnt/media/media/...), so comparing mount paths against
+    # os.path.realpath() output would never match and prune could not recognise --
+    # or clean up -- its own links.
     SOURCE_ROOTS = tuple(
-        os.path.normpath(p) + "/"
+        os.path.realpath(p) + "/"
         for p in (
             os.environ.get("SOURCE_ROOT_MOVIES_FHD", "/data/media/movies"),
             os.environ.get("SOURCE_ROOT_MOVIES_UHD", "/data/media/movies-uhd"),
@@ -179,6 +183,9 @@ data:
     SIDECAR_EXT = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx",
                    ".ac3", ".eac3", ".dts", ".truehd", ".m4a", ".mp3", ".wav"}
     DISC_MARKERS = ("/bdmv/", "/video_ts/")
+    # The version/sidecar names this job produces, e.g. "Dune (2021) - FHD.mkv" and
+    # "Dune (2021) - UHD.es.srt". Used to tell our links from a stranger's files.
+    VERSION_LINK_NAME = re.compile(r" - (FHD|UHD)\.")
 
     STATS = {"hardlink": 0, "symlink": 0, "planned": 0, "skip": 0,
              "pruned": 0, "kept": 0, "warn": 0}
@@ -285,7 +292,8 @@ data:
         try:
             siblings = sorted(os.listdir(folder))
         except OSError:
-            return
+            return []
+        created = []
         for name in siblings:
             path = os.path.join(folder, name)
             if name == base or not os.path.isfile(path):
@@ -293,7 +301,10 @@ data:
             other_stem, ext = os.path.splitext(name)
             if ext.lower() not in SIDECAR_EXT or not other_stem.startswith(stem):
                 continue
-            make_link(path, f"{dst_stem}{other_stem[len(stem):]}{ext}")
+            dst = f"{dst_stem}{other_stem[len(stem):]}{ext}"
+            make_link(path, dst)
+            created.append(dst)
+        return created
 
 
     def make_link_dir(src, dst):
@@ -437,8 +448,8 @@ data:
             for label, version in sorted(entry["versions"].items()):
                 stem = os.path.join(target, f"{name} - {label}")
                 make_link(version["src"], stem + version["ext"])
-                link_sidecars(version["src"], stem)
                 files.add(stem + version["ext"])
+                files.update(link_sidecars(version["src"], stem))
             dirs.add(target)
         return files, dirs
 
@@ -460,20 +471,26 @@ data:
                         stamp += f"-E{eps[-1]:02d}"
                     stem = os.path.join(season_dir, f"{entry['name']} {stamp} - {label}")
                     make_link(version["src"], stem + version["ext"])
-                    link_sidecars(version["src"], stem)
                     files.add(stem + version["ext"])
+                    files.update(link_sidecars(version["src"], stem))
         return files, dirs
 
 
     def owned(path):
-        """True when this entry is ours to delete: a link into a source root, or broken."""
+        """True when this entry is ours to delete.
+
+        A hardlink records no source, so the target cannot be inspected: ownership is
+        decided by the name this job mints ("<folder name> - FHD|UHD[.lang].<ext>")
+        plus a link count of 2 or more (the source file still holds the other name).
+        Anything else -- a foreign name, or a real single-link file somebody dropped
+        into library/ -- is left alone and reported.
+        """
         try:
             if os.path.islink(path):
-                target = os.path.realpath(path)
-                return (not os.path.exists(path)) or target.startswith(SOURCE_ROOTS)
-            if os.lstat(path).st_nlink < 2:
+                return (not os.path.exists(path)) or os.path.realpath(path).startswith(SOURCE_ROOTS)
+            if not VERSION_LINK_NAME.search(os.path.basename(path)):
                 return False
-            return os.path.realpath(path).startswith(SOURCE_ROOTS)
+            return os.lstat(path).st_nlink >= 2
         except OSError:
             return False
 
@@ -543,9 +560,9 @@ data:
 
 
     def main():
-        normalised = os.path.normpath(LIBRARY)
+        real_library = os.path.realpath(LIBRARY) + "/"
         for root in SOURCE_ROOTS:
-            if normalised == os.path.normpath(root).rstrip("/") or normalised.startswith(os.path.normpath(root)):
+            if real_library.startswith(root) or os.path.realpath(LIBRARY) == root.rstrip("/"):
                 raise RuntimeError(f"LIBRARY_ROOT {LIBRARY} is inside a source root {root}; refusing to merge")
         for kind in (MOVIES_KIND, TV_KIND):
             if not DRY_RUN:
