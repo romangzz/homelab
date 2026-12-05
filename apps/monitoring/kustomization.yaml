@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - limitrange.yaml
+  - grafana-admin.sops.yaml
   - stack.yaml
   - loki.yaml
   - alloy.yaml

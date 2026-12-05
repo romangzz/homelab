@@ -15,6 +15,11 @@ spec:
           crds:
             enabled: true
         grafana:
+          # Admin credentials come from the grafana-admin SopsSecret
+          # (apps/monitoring/grafana-admin.sops.yaml), not the chart's
+          # public default "prom-operator".
+          admin:
+            existingSecret: grafana-admin
           ingress:
             enabled: true
             ingressClassName: traefik
