@@ -1,0 +1,116 @@
+# Second Bazarr instance for the UHD tier.
+#
+# Bazarr cannot attach two Radarr/Sonarr instances in one install -- its own
+# tables key on the *arr instance id, so the second registration collides
+# (morpheus65535/bazarr#404, #156; the maintainers' answer is "use multiple
+# Bazarr instances"). That is the same constraint that forces the two *arr
+# instances in the first place, so the subtitle side needs a second instance too.
+# Without it, everything under movies-uhd/tv-uhd is only ever covered by
+# embedded subtitles: the FHD tier's Bazarr cannot see those Radarr entries.
+#
+# It writes sidecars into the *arr roots (movies-uhd/, tv-uhd/), not into
+# /data/media/library: media-merge relinks them under each version's own name
+# (see docs/quality-selection.md §7), so the merged view keeps working and each
+# Jellyfin version gets the subtitles that belong to that file.
+#
+# One-time UI setup after the pod starts (Bazarr keeps this in its config DB, so
+# it is not declarable here -- same trade-off as every other app in this repo):
+#   Settings → Radarr   → url http://radarr-uhd-service:7878, API key from
+#                         `k3s kubectl -n media get secret unpackerr-secret -o
+#                         jsonpath='{.data.RADARR_UHD_API_KEY}' | base64 -d`
+#   Settings → Sonarr   → url http://sonarr-uhd-service:8989, SONARR_UHD_API_KEY
+#   Settings → Subtitles → keep the same language/profile as the FHD instance so
+#                         both tiers offer the same tracks to the household
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazarr-uhd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: bazarr-uhd
+  template:
+    metadata:
+      labels:
+        app: bazarr-uhd
+    spec:
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - jellyfin
+            topologyKey: "kubernetes.io/hostname"
+      containers:
+      - name: bazarr-uhd
+        image: lscr.io/linuxserver/bazarr:v1.6.2-ls375
+        securityContext:
+          allowPrivilegeEscalation: false
+        ports:
+        - containerPort: 6767
+          name: http
+        env:
+        - name: PUID
+          value: "1000"
+        - name: PGID
+          value: "1000"
+        - name: TZ
+          value: "Europe/Madrid"
+        resources:
+          limits:
+            memory: 1Gi
+            cpu: "1"
+          requests:
+            memory: 256Mi
+            cpu: 100m
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: media
+          mountPath: /data
+      volumes:
+      - name: config
+        persistentVolumeClaim:
+          claimName: bazarr-uhd-config-pvc
+      - name: media
+        persistentVolumeClaim:
+          claimName: media-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazarr-uhd-service
+spec:
+  ports:
+  - port: 6767
+    targetPort: 6767
+    name: http
+  selector:
+    app: bazarr-uhd
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bazarr-uhd-ingress
+  annotations:
+    kubernetes.io/ingress.class: "traefik"
+    traefik.ingress.kubernetes.io/router.middlewares: auth-authelia-forwardauth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: bazarr-uhd.home.romangzz.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: bazarr-uhd-service
+            port:
+              number: 6767

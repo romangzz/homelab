@@ -9,4 +9,5 @@ resources:
   - alloy.yaml
   - dashboard-loki-app-logs.yaml
   - gpu-alerts.yaml
+  - media-disk-alerts.yaml
   - node-sysctl-tuner.yaml

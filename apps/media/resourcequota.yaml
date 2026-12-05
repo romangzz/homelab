@@ -4,6 +4,10 @@ metadata:
   name: media-quota
   namespace: media
 spec:
+  # No `requests.storage` on purpose: it counts PVC requests, and every quality
+  # tier shares one 15 Ti media-pvc, so this namespace already declares ~15.1 Ti
+  # of requests no matter how much is written. Capacity is watched instead --
+  # apps/monitoring/media-disk-alerts.yaml.
   hard:
     requests.cpu: "10"
     requests.memory: 14Gi

@@ -354,9 +354,12 @@ to avoid deepening investment in bespoke merge tooling beyond what's needed.
    rescan, and confirm (i) one tile, (ii) dropdown shows `FHD`/`UHD` and not full filenames, (iii) the
    default is FHD, (iv) Spanish subtitles appear on both versions, (v) play-state syncs across versions
    (12.x propagates watched state per version group).
-5. **Bound the disk**: add `requests.storage` to `apps/media/resourcequota.yaml` (or a separate
-   namespace for the UHD tier). Today nothing limits `movies-uhd/` growth; the tier doubles
-   capacity need and HDD prices are up in 2026 — "duplicate what gets used, not what's possible".
+5. **Bound the disk**: alert on actual free space; do **not** reach for
+   `requests.storage`. The tiers share one `media-pvc`, so a namespace storage
+   quota cannot bound them — §8.1 explains the arithmetic and points at
+   `apps/monitoring/media-disk-alerts.yaml`. Today nothing limits `movies-uhd/`
+   growth, the tier doubles capacity need, and HDD prices are up in 2026 —
+   "duplicate what gets used, not what's possible".
 6. **Household comms**: the picker is per-device. Tell the Apple TV users to use Infuse (long-press
    Play, or automatic selection) and note Findroid can't choose at all.
 
@@ -461,6 +464,74 @@ lives only in the database.
 - **`subgen`/`whisper` still mount no media** — worth fixing in the same pass, since generated
   subtitles would otherwise land next to source files the merged view does link.
 
+
+## 8. Follow-up: subtitles for the UHD tier, and a capacity guardrail
+
+### 8.1 A correction to §4 step 5
+
+`requests.storage` would have been the wrong instrument. It sums **PVC requests**,
+and this namespace already requests **~15.1 Ti** (the single shared `media-pvc`
+at 15 Ti plus a dozen small config PVCs) while only 12 Ti is actually written.
+Setting a quota near real usage would have put the namespace over-quota on paper
+without bounding a single 4K grab; setting it above 15.1 Ti would only stop
+somebody adding another volume. Because all four tiers share one PVC, *no*
+namespace-level storage quota can limit `movies-uhd/`.
+
+So capacity is now **alerted**, and `apps/media/resourcequota.yaml` carries a
+comment saying why it has no storage rule:
+
+- `apps/monitoring/media-disk-alerts.yaml` (same shape as `gpu-alerts.yaml`,
+  labelled `release: kube-prometheus-stack` so the chart picks it up):
+  `MediaDiskSpaceLow` (< 1 TB, 30m, warning), `MediaDiskSpaceCritical`
+  (< 400 GB, 10m, critical — fewer than five 4K remuxes), and
+  `MediaDiskFillingFast` (`predict_linear` over 6h hitting zero within 24h) to
+  catch an import/re-download loop ahead of the static thresholds.
+- Metric verified live: `node_filesystem_avail_bytes{job="node-exporter",
+  mountpoint="/mnt/media"}` = 2.79 TB, ext4 on `/dev/md0`.
+- Real enforcement below the alert line would need filesystem project quotas, and
+  this is **ext4**, not xfs — so it is not a manifest change. If hard limits ever
+  become necessary, the honest options are a separate mount/volume per tier or
+  raising each *arr instance's Settings → Media Management → **Minimum Free Space**
+  above the largest expected grab (that is UI state, not git).
+
+### 8.2 `bazarr-uhd` — the UHD tier gets subtitles
+
+`apps/media/bazarr-uhd.yaml` (+ `bazarr-uhd-config-pvc` in `pvc.yaml`, ingress
+`bazarr-uhd.home.romangzz.com` behind the same Authelia middleware as `bazarr`).
+The reason is the same constraint that produced the two *arr instances: **Bazarr
+cannot attach two Radarr/Sonarr instances in one install**, because its tables key
+on the *arr instance id ([bazarr#404](https://github.com/morpheus65535/bazarr/issues/404),
+[#156](https://github.com/morpheus65535/bazarr/issues/156); the maintainers' answer
+is to run multiple instances). Until now everything in `movies-uhd`/`tv-uhd` relied
+on embedded subtitles only.
+
+How it fits the merged view: `bazarr-uhd` writes sidecars into its own **source**
+root, and `media-merge` relinks them under the version's prefix — so each Jellyfin
+version carries the subtitles that belong to that file. The dry run already proved
+this path works: it relinked 82 sidecars, including
+`Obsession (2026) - UHD.es.srt` from `movies-uhd/`, and normalised a
+`[HorribleSubs] … - 01 [1080p].mkv` anime file to `S01E01 - FHD`.
+
+Quota headroom measured before adding the pod: memory limits 20.8/28 Gi, requests
+5216 Mi/14 Gi, 16/40 pods — the new instance (256 Mi request, 1 Gi limit) fits.
+
+One-time **UI** setup after it starts (Bazarr keeps connections in its config DB,
+same non-declarable trade-off as the rest of this stack; commands in the file's
+header comment): point it at `http://radarr-uhd-service:7878` and
+`http://sonarr-uhd-service:8989` using `RADARR_UHD_API_KEY`/`SONARR_UHD_API_KEY`
+from `unpackerr-secret`, then mirror the FHD instance's language/profile settings.
+
+### 8.3 Two things worth noting for the next pass
+
+- `apps/media/subgen.yaml` says Jellyfin "already claims" the namespace's single
+  `requests.nvidia.com/gpu: 1` slot. It does not — the live quota shows
+  `requests.nvidia.com/gpu: 0` used, because the GPU lines in `jellyfin.yaml` are
+  commented out. That comment should be corrected together with actually enabling
+  hardware transcoding (which is also the fix for the 71 UHD-only titles in §7).
+- `subgen`/`whisper` still mount **only** their model cache: no media PVC, no
+  Jellyfin/*arr API keys. So generated subtitles cannot be written for either
+  tier, and once they can, their target paths have to agree with the roots the
+  merge job links from.
 
 ## Sources
 
