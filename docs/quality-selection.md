@@ -411,9 +411,14 @@ Added in this change:
   Registered in `apps/media/kustomization.yaml`.
 - The job reads all four *arr APIs and builds `/data/media/library/{movies,tv}/<Title> (<Year>)
   [imdbid-…]` with one **hardlink per tier** named `<that folder name> - FHD.mkv` / ` - UHD.mkv`, plus
-  subtitle/audio sidecars renamed to match each version. It prunes only links that point into the four
-  source roots; anything else it finds in the tree is kept and warned about, and it refuses to run if
-  `LIBRARY_ROOT` is inside a source root.
+  subtitle/audio sidecars renamed to match each version, and refuses to run if `LIBRARY_ROOT` is
+  inside a source root.
+- **Cleanup rule:** a hardlink carries no record of its source, so the job cannot decide ownership by
+  inspecting a target — an earlier revision compared mount paths against `realpath` output, which
+  never matched and left pruning as dead code. It now claims only entries matching its own
+  `<name> - FHD|UHD.` pattern **with link count ≥ 2**, and reports anything else as `kept` instead of
+  deleting it. Verified by planting a stale sidecar and an orphan title folder: both flagged for
+  pruning, the 1268 live links untouched, 0 warnings.
 
 Verified before committing: `kustomize build apps/media | kubeconform -strict -kubernetes-version
 1.35.0` (78 resources, 0 invalid; the three new ones valid), `check-sops-encrypted.sh` passes, the
