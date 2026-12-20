@@ -40,12 +40,11 @@ spec:
         - name: TS_KUBE_SECRET
           value: ""
 
-        # 2. TS_ROUTES: The local network CIDR(s) you want to advertise to your Tailscale network.
-        #    Replace "192.168.1.0/24" with your home network range.
-        #    This allows you to access any local resource (e.g. your Jellyfin server at 192.168.1.100)
-        #    directly from outside the house.
+        # 2. TS_ROUTES: The local network CIDR(s) advertised to the tailnet.
+        #    Server moved to a new house on 192.168.1.0/24 (server is
+        #    192.168.1.200), so update this whenever the LAN subnet changes.
         - name: TS_ROUTES
-          value: "192.168.0.0/24"
+          value: "192.168.1.0/24"
 
         # 3. TS_STATE_DIR: Directory where tailscale saves its configuration and keys
         - name: TS_STATE_DIR
