@@ -6,16 +6,28 @@ metadata:
 data:
   sharing-config: |
     version: v1
-    # No time-slicing: this plugin build (v0.19.3) also hard-disables
-    # per-GPU resource renaming on every start (calls
-    # DisableResourceNamingInConfig, which wipes config.Resources and logs
-    # "Customizing the 'resources' field is not yet supported... Ignoring"),
-    # so there is no supported way to give the two physical cards distinct
-    # resource names here. With time-slicing off, nvidia.com/gpu has
-    # capacity exactly 2 -- one unit per physical GPU, no replicated/
-    # duplicate-UUID slices -- so a pod requesting nvidia.com/gpu: 2 is
-    # necessarily handed both distinct cards; that's how Ollama gets
-    # guaranteed access to both GPUs to split a model across (see
-    # apps/ollama/deployment.yaml). Time-slicing replicas previously set
-    # here (10x) had no active consumer anyway -- Jellyfin/subgen's GPU
-    # use is currently disabled/CPU-only.
+    # Time-slicing is ON so Jellyfin's hardware transcoding and Ollama can
+    # share the two physical GPUs (this is the fix for the CPU-transcode
+    # buffering in apps/media/jellyfin.yaml). With replicas: 4 the node
+    # advertises nvidia.com/gpu = 2 cards * 4 = 8 slices; the only two
+    # consumers are Ollama (2) and Jellyfin (1), so 3 of 8 are used.
+    #
+    # renameByDefault and the per-resource rename/devices fields are left
+    # unset because this plugin build (v0.19.3) hard-disables per-GPU
+    # resource renaming on every start (disableResoureRenaming logs
+    # "...not yet supported... Ignoring"). Consequence: there is still no
+    # way to pin a multi-slice request to distinct physical cards, so
+    # Ollama's nvidia.com/gpu: 2 may resolve to two slices of the SAME
+    # card -- a model that relies on splitting across both cards can fail
+    # to load (see apps/ollama/deployment.yaml). NVENC transcoding and
+    # CUDA compute still time-share whichever card each pod lands on.
+    #
+    # failRequestsGreaterThanOne must stay false: Ollama requests 2 slices,
+    # and "true" would reject that request at admission.
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+        - name: nvidia.com/gpu
+          replicas: 4

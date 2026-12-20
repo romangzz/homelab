@@ -57,16 +57,14 @@ spec:
           limits:
             cpu: "4"
             memory: 16Gi
-            # Requests both physical GPUs (see nvidia-device-plugin's
-            # configmap: time-slicing is off, so nvidia.com/gpu has
-            # capacity exactly 2 and this always resolves to one RTX 5060
-            # Ti + one RTX 4060 Ti, not two slices of the same card).
-            # Lets Ollama split a model across both when it doesn't fit in
-            # a single 16Gi card. Note: Blackwell + Ada have different
-            # compute capability, so a split model runs at the slower
-            # card's pace for any cross-GPU synchronization -- worse
-            # per-token throughput than either card alone for models that
-            # *do* fit in 16Gi.
+            # Requests two GPU slices. With time-slicing now ON (see
+            # nvidia-device-plugin's configmap), nvidia.com/gpu is a
+            # replicated count and this does NOT guarantee two *distinct*
+            # physical cards: the two slices may land on the same card, so
+            # a model split across both physical GPUs can no longer be
+            # relied on -- models must fit in a single 16Gi card. (Blackwell
+            # + Ada also differ in compute capability, so a split model
+            # always ran at the slower card's pace anyway.)
             nvidia.com/gpu: 2
         volumeMounts:
         - name: ollama-data
