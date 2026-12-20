@@ -14,8 +14,12 @@ spec:
       labels:
         app: jellyfin
     spec:
-      # Uncomment the next line if you want to use NVIDIA GPU for hardware transcoding
-      # runtimeClassName: nvidia
+      # NVIDIA GPU hardware transcoding. Required for real-time playback of
+      # UHD/HDR titles: without it Jellyfin falls back to CPU transcoding,
+      # which a 2-CPU pod cannot sustain in real time, so playback buffers.
+      # The GPU is shared with Ollama via time-slicing (see
+      # apps/nvidia-device-plugin/configmap.yaml).
+      runtimeClassName: nvidia
       containers:
       - name: jellyfin
         image: jellyfin/jellyfin:12.4
@@ -35,8 +39,7 @@ spec:
           limits:
             memory: 4Gi
             cpu: "2"
-            # Uncomment the next line if you want to use NVIDIA GPU for hardware transcoding
-            # nvidia.com/gpu: 1
+            nvidia.com/gpu: 1
           requests:
             memory: 1Gi
             cpu: 500m

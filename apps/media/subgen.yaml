@@ -16,10 +16,10 @@ spec:
     spec:
       # GPU transcription is available (runtimeClassName: nvidia + set
       # TRANSCRIBE_DEVICE to "cuda" below) but left off by default: the
-      # node only has one physical GPU and the media namespace's
-      # ResourceQuota only allows requests.nvidia.com/gpu: "1", which
-      # Jellyfin's hardware transcoding already claims. Enabling it here
-      # too would leave one of the two pods permanently unschedulable.
+      # media namespace's ResourceQuota allows requests.nvidia.com/gpu: "1",
+      # which Jellyfin's hardware transcoding already claims. Enabling it
+      # here too would need a quota bump and would contend with Jellyfin
+      # for the shared GPU time-slice.
       # runtimeClassName: nvidia
       containers:
       - name: subgen
