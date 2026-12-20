@@ -1,0 +1,95 @@
+# AdGuard Home as the LAN's DNS resolver. It answers *.home.romangzz.com with
+# the server's own LAN IP (192.168.1.200) so household devices reach the
+# Traefik ingresses by name without the router doing split-horizon DNS (we
+# moved off the old TP-Link and can't configure the new one).
+#
+# hostNetwork is required: DNS must bind the node's real port 53, which no
+# Service type can expose (NodePort is 30000+, and clients don't send a
+# custom DNS port). The admin UI must NOT use port 80/443 -- k3s's Traefik
+# already owns those on the host -- so keep it on 3000 (the default the
+# first-run wizard uses anyway).
+#
+# First-run setup (http://192.168.1.200:3000): keep Admin Web Interface on
+# port 3000, DNS on 0.0.0.0:53, pick an admin user/password, then add a DNS
+# rewrite  *.home.romangzz.com -> 192.168.1.200  and an upstream like 1.1.1.1.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adguard
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: adguard
+  template:
+    metadata:
+      labels:
+        app: adguard
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+      - name: adguard
+        image: adguard/adguardhome:v1.0.2
+        ports:
+        - containerPort: 53
+          name: dns-tcp
+          protocol: TCP
+        - containerPort: 53
+          name: dns-udp
+          protocol: UDP
+        - containerPort: 3000
+          name: http
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        volumeMounts:
+        - name: config
+          mountPath: /opt/adguardhome/conf
+        - name: work
+          mountPath: /opt/adguardhome/work
+      volumes:
+      - name: config
+        persistentVolumeClaim:
+          claimName: adguard-config-pvc
+      - name: work
+        persistentVolumeClaim:
+          claimName: adguard-work-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adguard-service
+spec:
+  ports:
+  - port: 3000
+    targetPort: 3000
+    name: http
+  selector:
+    app: adguard
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: adguard-ingress
+  annotations:
+    kubernetes.io/ingress.class: "traefik"
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: adguard.home.romangzz.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: adguard-service
+            port:
+              number: 3000

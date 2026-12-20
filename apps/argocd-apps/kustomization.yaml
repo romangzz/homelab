@@ -22,5 +22,6 @@ resources:
   - tailscale.yaml
   - plane.yaml
   - agent-worker.yaml
+  - adguard.yaml
 
 
