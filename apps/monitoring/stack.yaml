@@ -39,6 +39,16 @@ spec:
             podMonitorSelectorNilUsesHelmValues: false
             serviceMonitorSelectorNilUsesHelmValues: false
             ruleSelectorNilUsesHelmValues: false
+            # The monitoring namespace LimitRange defaults a 512Mi limit onto
+            # any container without one, which OOM-kills Prometheus during WAL
+            # replay/compaction after a restart. Pin an explicit, larger limit.
+            resources:
+              requests:
+                cpu: 100m
+                memory: 512Mi
+              limits:
+                cpu: "2"
+                memory: 2Gi
             storageSpec:
               volumeClaimTemplate:
                 spec:
